@@ -79,6 +79,13 @@ Panels are styled mostly with inline Tailwind classes in their own JS. Custom CS
 (design tokens), `css/base.css` (shared resets/components + the per-panel `@import` list), and one
 `css/panels/<name>.css` per panel. Green accent `#2d7a3a`, teal `#0ea5e9`.
 
+Screen size: desktop only, minimum width 1024px. Panels use fixed pixel sizes; only the top row
+adapts to a narrow map (BAKA ID box narrows to 260px, map-mode toggle folds to icons, layer panel
+tucks under BAKA ID). Test layout changes at 1024px with the results sidebar open.
+
+Auto-draw (`js/map/autoBound.js`) misses fields bordered by tree lines or the pond (e.g. around the
+pond, lower centre of the photo); this is a known limitation, manual วาด is the fallback.
+
 ## Multi-developer setup
 
 The repo is structured for one owner per panel. Ownership and the protocol for the few shared files
