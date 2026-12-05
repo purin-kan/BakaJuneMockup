@@ -38,6 +38,17 @@ export function initRightSidebar() {
     }
   });
 
+  // Each run stamps the cloud-cover limit it used (auto or typed) into the cards it produced, so
+  // a plot drawn before the user changed the value still reports the value it was processed with.
+  bus.on('process:complete', () => {
+    const cloud = store.cloudCover;
+    if (cloud === undefined || cloud === null || cloud === '') return;
+    Object.keys(store.selectedPlots).filter(id => store.selectedPlots[id]).forEach(id => {
+      const stats = container.querySelector(`#plot-body-${id} > p`);
+      if (stats) stats.textContent = stats.textContent.replace(/เมฆปกคลุม : [\d.]+%/, `เมฆปกคลุม : ${cloud}%`);
+    });
+  });
+
   // Cards follow store.processedPlots (results accumulate across runs, UX report 1a), not the
   // current checkbox selection, so ticking a new plot does not hide results already computed.
 
@@ -220,13 +231,13 @@ function initChartsFor(id) {
             labels: plot.histogramData.labels,
             datasets: [
               {
-                label: 'Dataset 1',
+                label: histSeriesLabels()[0],
                 data: plot.histogramData.dataset1,
                 backgroundColor: 'rgba(34, 197, 94, 0.8)',
                 borderRadius: 4
               },
               {
-                label: 'Dataset 2',
+                label: histSeriesLabels()[1],
                 data: plot.histogramData.dataset2,
                 backgroundColor: 'rgba(59, 130, 246, 0.8)',
                 borderRadius: 4
@@ -270,7 +281,7 @@ function initChartsFor(id) {
             labels: plot.lineData.labels,
             datasets: [
               {
-                label: 'Trend',
+                label: 'BAKA Index',
                 data: plot.lineData.values,
                 borderColor: '#eab308', // yellow-500
                 backgroundColor: 'rgba(234, 179, 8, 0.1)',
@@ -390,9 +401,20 @@ function setupInteractions(container) {
       e.stopPropagation();
       const type = expandBtn.getAttribute('data-type');
       const id = expandBtn.getAttribute('data-id');
-      bus.emit('chart:expand', { chartId: `${type}-${id}`, config: buildChartConfig(type, id) });
+      bus.emit('chart:expand', {
+        chartId: `${type}-${id}`,
+        config: buildChartConfig(type, id),
+        title: `แปลง ${id} : ${CHART_TITLES[type] || type}`
+      });
     }
   });
+}
+
+// The two histogram series are the start and the end of the chosen date range (Designs/Processed.png
+// labels them with the two image dates).
+function histSeriesLabels() {
+  const { start, end } = store.dateRange || {};
+  return [start ? `ต้นช่วง ${start}` : 'ต้นช่วง', end ? `ปลายช่วง ${end}` : 'ปลายช่วง'];
 }
 
 // Builds a fresh chart config (used by the expand modal and by PNG/SVG export).
@@ -407,8 +429,8 @@ function buildChartConfig(type, id) {
       data: {
         labels: plot.histogramData.labels,
         datasets: [
-          { label: 'Dataset 1', data: plot.histogramData.dataset1, backgroundColor: 'rgba(34, 197, 94, 0.8)', borderRadius: 4 },
-          { label: 'Dataset 2', data: plot.histogramData.dataset2, backgroundColor: 'rgba(59, 130, 246, 0.8)', borderRadius: 4 }
+          { label: histSeriesLabels()[0], data: plot.histogramData.dataset1, backgroundColor: 'rgba(34, 197, 94, 0.8)', borderRadius: 4 },
+          { label: histSeriesLabels()[1], data: plot.histogramData.dataset2, backgroundColor: 'rgba(59, 130, 246, 0.8)', borderRadius: 4 }
         ]
       },
       options: {
@@ -424,7 +446,7 @@ function buildChartConfig(type, id) {
       data: {
         labels: plot.lineData.labels,
         datasets: [{ 
-          label: 'Trend', 
+          label: 'BAKA Index', 
           data: plot.lineData.values, 
           borderColor: '#eab308', 
           backgroundColor: 'rgba(234, 179, 8, 0.1)', 
@@ -469,7 +491,7 @@ function chartTable(type, id) {
   if (type === 'histogram' && plot.histogramData) {
     const h = plot.histogramData;
     return {
-      header: ['BAKA Index', 'Dataset 1', 'Dataset 2'],
+      header: ['BAKA Index', ...histSeriesLabels()],
       rows: h.labels.map((l, i) => [l, h.dataset1[i] ?? '', h.dataset2[i] ?? '']),
     };
   }

@@ -40,8 +40,11 @@ const modalClose = document.getElementById('modal-close');
 const modalCanvas = document.getElementById('modal-canvas');
 let currentModalChart = null;
 
-bus.on('chart:expand', ({ chartId, config }) => {
-  modalContainer.classList.remove('hidden');
+const modalTitle = document.getElementById('modal-title');
+
+bus.on('chart:expand', ({ chartId, config, title }) => {
+  if (modalTitle) modalTitle.textContent = title || 'กราฟ';
+  modalContainer.classList.remove('hidden', 'pointer-events-none');
   requestAnimationFrame(() => {
     modalContainer.classList.remove('opacity-0');
     modalContainer.classList.add('opacity-100');
@@ -54,7 +57,11 @@ bus.on('chart:expand', ({ chartId, config }) => {
   currentModalChart = new Chart(modalCanvas, config);
 });
 
-modalClose.addEventListener('click', () => {
+// The overlay fades out over 200ms; it stops catching clicks at once so the first click after
+// closing reaches the page underneath.
+function closeModal() {
+  if (modalContainer.classList.contains('hidden')) return;
+  modalContainer.classList.add('pointer-events-none');
   modalContainer.classList.remove('opacity-100');
   modalContainer.classList.add('opacity-0');
   setTimeout(() => {
@@ -64,7 +71,10 @@ modalClose.addEventListener('click', () => {
       currentModalChart = null;
     }
   }, 200);
-});
+}
+modalClose.addEventListener('click', closeModal);
+modalContainer.addEventListener('click', (e) => { if (e.target === modalContainer) closeModal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
 // Kick off
 document.addEventListener('DOMContentLoaded', () => {

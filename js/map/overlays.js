@@ -273,7 +273,21 @@ class MapOverlays {
   // ---------------------------------------------------------------------------
 
   applyMode(tool) {
-    if (tool !== TOOL_DRAW) this.cancelDraft();
+    if (tool !== TOOL_DRAW && this.draft.length) {
+      // Leaving วาด with an outline in progress: keep the work if it is already a polygon
+      // (3+ points) by closing it; otherwise say why it was dropped. While processing starts the
+      // draft is simply discarded so no plot appears mid-run.
+      if (this.draft.length >= 3 && store.currentState !== AppState.PROCESSING) {
+        this.finishDraft();
+      } else {
+        if (store.currentState !== AppState.PROCESSING) {
+          bus.emit('toast', { message: 'ยกเลิกการวาด: ต้องมีอย่างน้อย 3 จุดเพื่อสร้างแปลง', ms: 2500 });
+        }
+        this.cancelDraft();
+      }
+    } else if (tool !== TOOL_DRAW) {
+      this.cancelDraft();
+    }
     if (tool !== TOOL_MOVE) this.endDrag();
 
     this.mode = tool;
