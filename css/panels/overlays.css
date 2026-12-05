@@ -45,3 +45,7 @@
 #map-overlays .ov-plot-poly { transition: fill 120ms ease, stroke 120ms ease; }
 #map-overlays:not([data-ov-mode]) .ov-plot:hover .ov-plot-poly,
 #map-overlays:not([data-ov-mode]) .ov-shape:hover .ov-shape-poly { stroke-width: 0.8; }
+
+/* Pan (drag on the map): grabbing cursor everywhere on the map while dragging. */
+#map-overlays.ov-panning,
+#map-overlays.ov-panning * { cursor: grabbing !important; }

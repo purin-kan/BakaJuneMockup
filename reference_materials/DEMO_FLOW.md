@@ -1,37 +1,45 @@
-# Demo flow: a mill field officer adds a farmer's new fields
+# Demo flow: a mill field officer outlines a farmer's fields
 
 A 3 to 4 minute walkthrough that shows the new features. Each step notes what the previous version
 (commit `d586866`) could not do.
 
-Scenario: a field officer has three contract plots (1 to 3) on file. A farmer brings two new fields
-next to them. The officer outlines the new fields, checks their BAKA Index with one existing plot,
-then runs a follow-up analysis on the other plots without losing the first results.
+Scenario: a farmer brings three fields to a field officer. The app starts with no plots on file, so
+the officer finds the fields on the map, outlines them (by hand and with auto-draw), checks their
+BAKA Index, then runs a follow-up analysis on another plot without losing the first results.
 
 | # | Action | What to point out | Previous version |
 |---|--------|-------------------|------------------|
 | 1 | In BAKA ID, type `@DSMN06` and press Enter | Red format error with an example ID | No validation |
 | 2 | Complete it to `@DSMN06SOLFSGRAB1`, press Enter | Search goes to the top of the history with a BAKA ID badge; clicking a history item re-runs it | History not deduplicated or re-runnable |
-| 3 | Look at the map on the start screen | All plots are drawn and numbered; the legend asks "กรุณาเลือกแปลงที่จะประมวลผล" | Plots only appeared after processing |
-| 4 | Click plot 3 on the map; untick plot 1 in the list | Plot 3 turns dashed (ไม่ได้เลือก) and its checkbox clears | No selection on the map |
-| 5 | Choose 🪄 อัตโนมัติ, click inside the empty field right of plot 2 | The outline follows the real field edges in the photo; plot 4 is added and ticked ("วาดอัตโนมัติ"); dates fill with the last year; cloud cover fills automatically | Auto-draw dropped the same fixed shape wherever you clicked |
-| 6 | Still in อัตโนมัติ, click the tree line below plot 4 | Refused with a hint, no plot is created | No such check |
-| 7 | Choose ✍ วาด, place three corners, click one far off, press ↩ ย้อนกลับ, add the last corner with a double-click | Undo removes only the bad corner; the double-click closes the outline; plot 5 ("วาดเอง") is added | Drawn shapes were not plots and had no results |
-| 8 | Click ✍ วาด again to leave the tool (an unfinished outline with 3+ corners is closed, not lost); type 15 in เมฆปกคลุม | Badge changes from อัตโนมัติ to กำหนดเอง; ค่ามาตรฐาน resets it | Cloud cover could not be typed |
-| 9 | Choose บาก้าอินเด็กซ์ | Its description appears under "คำอธิบายบาก้าอินเด็กซ์" | |
-| 10 | Press ▶ เริ่มประมวลผล | Spinner and progress bar; the sidebar is locked | No spinner |
-| 11 | Results | Cards for plots 2, 4 and 5 with charts; heatmap on those plots; the legend switches to the BAKA scale | Only preset plots had results |
-| 12 | Untick 2, 4, 5; tick 1 and 3; choose ติดตามผล; press ▶ เริ่มประมวลผล | New cards for 1 and 3 are added; plots 2, 4, 5 keep their results; each card names its function | A rerun asked to clear and replaced all results |
-| 13 | On plot 4 press CSV; on plot 1 press PNG; press export-all | Downloads `baka_plot4_histogram.csv`, `baka_plot1_histogram.png` and `baka_plots_1-2-3-4-5_all.csv` | No exports |
-| 14 | Press the expand icon on a chart | Full-screen chart | |
-| 15 | Press ยกเลิก in the system tools row | Results clear and the start screen returns; drawn plots 4 and 5 stay on the map | |
+| 3 | Look at the start screen | No plots on the map; 2.เลือกแปลง shows "ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน" and เลือกทั้งหมด is greyed out; ▶ เริ่มประมวลผล is disabled with the hint "วาดแปลงบนแผนที่และเลือกฟังก์ชันก่อนเริ่ม"; the legend asks "กรุณาเลือกแปลงที่จะประมวลผล" | Three fixed sample plots were always on the map |
+| 4 | Drag the map, scroll the wheel over a field, then press − and + at the right edge | The photo pans and zooms about the cursor; the + and − buttons zoom about the map centre | The map photo was fixed |
+| 5 | Choose ✍ วาด, place three corners of a field, click one far off, press ↩ ย้อนกลับ, add the last corner with a double-click | Undo removes only the bad corner; the double-click closes the outline; แปลง 1 ("วาดเอง") is added and ticked; dates fill with the last year; cloud cover fills automatically | Drawn shapes were not plots and had no results |
+| 6 | Still in วาด, outline the next field; then drag the map once mid-outline before the last corner | A drag pans instead of adding a corner; แปลง 2 is added | |
+| 7 | Choose 🪄 อัตโนมัติ, click inside an empty field | The outline is detected from the photo; แปลง 3 is added and ticked ("วาดอัตโนมัติ"). Known issue: on the new photo the outline can spread over neighbouring fields, and some clicks inside a field get the "ไม่พบขอบเขตแปลง" hint, so rehearse the click point first | Auto-draw dropped the same fixed shape wherever you clicked |
+| 8 | Still in อัตโนมัติ, click the canal | Refused with a hint, no plot is created | No such check |
+| 9 | Click ✍ วาด, place three corners, then click ✍ วาด again to leave the tool | An unfinished outline with 3+ corners is closed into แปลง 4, not lost | |
+| 10 | With no tool active, click แปลง 3 on the map; untick แปลง 4 in the list | แปลง 3 turns dashed (ไม่ได้เลือก) and its checkbox clears | No selection on the map |
+| 11 | Type 15 in เมฆปกคลุม | Badge changes from อัตโนมัติ to กำหนดเอง; ค่ามาตรฐาน resets it | Cloud cover could not be typed |
+| 12 | Choose บาก้าอินเด็กซ์ | Its description appears under "คำอธิบายบาก้าอินเด็กซ์" | |
+| 13 | Press ▶ เริ่มประมวลผล | Spinner and progress bar; the sidebar is locked | No spinner |
+| 14 | Results | Cards for แปลง 1 and 2, each naming its function (บาก้าอินเด็กซ์), with Thai chart titles (เปรียบเทียบฮิสโตแกรมบาก้าอินเด็กซ์, บาก้าอินเด็กซ์: การเจริญเติบโตของอ้อย, เปรียบเทียบสัดส่วนตามบาก้าอินเด็กซ์); heatmap on those plots; the legend switches to the BAKA scale; pan the map and the heatmaps stay on their fields | Only the fixed sample plots had results; chart titles were in English |
+| 15 | Untick 1 and 2; tick 3; choose ติดตามผล; press ▶ เริ่มประมวลผล | A card for แปลง 3 is added; 1 and 2 keep their results; each card names its function | A rerun asked to clear and replaced all results |
+| 16 | On แปลง 2 press CSV; on แปลง 1 press PNG; press export-all | Downloads `baka_plot2_histogram.csv`, `baka_plot1_histogram.png` (Thai title in the image) and `baka_plots_1-2-3_all.csv` | No exports |
+| 17 | Press the expand icon on a chart | Full-screen chart titled "แปลง N : <Thai chart name>" | |
+| 18 | Press ยกเลิก in the system tools row | Results clear and the start screen returns; the drawn plots stay on the map and in the list | |
+| 19 | Choose ✕ ลบแปลง and click each plot | The list returns to "ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน" and ▶ เริ่มประมวลผล is disabled again | |
 
-## Test run (2026-12-05, real clicks in the built-in browser)
+## Test run of the previous version (2026-12-05, real clicks in the built-in browser)
 
-All 15 steps worked, with no console errors. Measured results:
+This run used the earlier version, with three fixed sample plots (1 to 3) on file and the older
+1490x778 map photo, so plot numbers and measured values below refer to that version and have not
+been re-measured on the current one.
+
+All 15 steps of that version's flow worked, with no console errors. Measured results:
 
 - Step 5: auto-draw traced a 2.46 ไร่ plot. Step 6 created no plot.
 - Step 12: `store.processedPlots` held 1 and 3 (ติดตามผล) and 2, 4 and 5 (บาก้าอินเด็กซ์), each with a card.
-- Step 13: the three file names above were produced.
+- Step 13: `baka_plot4_histogram.csv`, `baka_plot1_histogram.png` and `baka_plots_1-2-3-4-5_all.csv` were produced.
 - Map mode: ภาพถ่ายดาวเทียม was kept in `store.mapMode`.
 
 Issues seen during the run, and their fixes (re-tested the same day):
@@ -45,7 +53,7 @@ Issues seen during the run, and their fixes (re-tested the same day):
    used into the cards it produced.
 3. The expanded chart said "Chart" and "Dataset 1/2". Fixed: the title is "แปลง N : <chart name>"; the
    histogram series are "ต้นช่วง <start date>" and "ปลายช่วง <end date>" (also in the CSV header); the
-   line series is "BAKA Index". The dialog also closes on Esc or a click outside it.
+   line series is "BAKA Index" (now "บาก้าอินเด็กซ์"). The dialog also closes on Esc or a click outside it.
 4. Leaving ✍ วาด threw away a half-drawn outline. Fixed: with 3 or more corners the outline is closed
    into a plot; with fewer, a toast explains that it was cancelled.
 5. A click right after closing the chart dialog did nothing. Cause: the fading overlay kept catching

@@ -63,11 +63,11 @@
 
   <!-- MAIN MAP AREA -->
   <main class="flex-1 relative overflow-hidden bg-gray-200" id="map-container">
-    <!-- Static Satellite Background -->
-    <div class="absolute inset-0 bg-cover bg-center" style="background-image: url('assets/satellite.png');"></div>
+    <!-- Satellite photo: pannable / zoomable, background-size/position set by js/map/overlays.js -->
+    <div id="map-photo" class="absolute inset-0 bg-no-repeat" style="background-image: url('assets/satellite.png');"></div>
     
     <!-- SVG Map Overlays Mount -->
-    <svg id="map-overlays" class="absolute inset-0 w-full h-full pointer-events-none z-10"></svg>
+    <svg id="map-overlays" class="absolute inset-0 w-full h-full z-10"></svg>
 
     <!-- FLOATING PANEL MOUNTS (Overlays) -->
     

@@ -17,6 +17,7 @@ export function initRightSidebar() {
   const mapMode = document.getElementById('panel-mapMode');
   const btnFullscreen = document.getElementById('btn-fullscreen');
   const userManual = document.getElementById('panel-userManual');
+  const zoomButtons = document.getElementById('zoom-buttons');
   const SIDEBAR_W = 325;
 
   function shiftRight(toProcessed) {
@@ -24,6 +25,7 @@ export function initRightSidebar() {
     if (mapMode) mapMode.style.right = r;
     if (btnFullscreen) btnFullscreen.style.right = r;
     if (userManual) userManual.style.right = r;
+    if (zoomButtons) zoomButtons.style.right = r;
   }
 
   // Contract 1: Listen to state:change to show/hide the whole panel
@@ -54,7 +56,7 @@ export function initRightSidebar() {
 
   // Drawn plots (map/overlays → state.js) get their own result card, built from generated fake data.
   bus.on('draw:complete', ({ plotId }) => {
-    if (plotId === undefined || plotId === null || FAKE_DATA.plots[plotId]) return;
+    if (plotId === undefined || plotId === null) return;
     const drawn = store.drawnPlots[plotId] || {};
     drawnPlotData[plotId] = FAKE_DATA.makeDrawnPlot(plotId, {
       areaRai: drawn.areaRai,
@@ -85,9 +87,26 @@ export function initRightSidebar() {
   }
 }
 
-// Fake results for plots drawn on the map, keyed by plot id (preset plots live in FAKE_DATA.plots).
+// Chart titles, shown on the cards, in the full-screen dialog and in exported PNG/SVG images.
+// Thai at the user's request (Designs/ and TEXT_GLOSSARY.md show the older English titles).
+const CHART_TITLES = {
+  histogram: 'เปรียบเทียบฮิสโตแกรมบาก้าอินเด็กซ์',
+  line: 'บาก้าอินเด็กซ์: การเจริญเติบโตของอ้อย',
+  doughnut: 'เปรียบเทียบสัดส่วนตามบาก้าอินเด็กซ์',
+};
+
+// Card header markup: the browser's Thai dictionary does not know the brand word, so it would
+// break inside it ('...อินเด็ก' / 'ซ์'). Keep it on one line; the plain strings stay for exports.
+const cardTitle = (type) => CHART_TITLES[type].replace('บาก้าอินเด็กซ์', '<span class="whitespace-nowrap">บาก้าอินเด็กซ์</span>');
+
+// Font stack for chart canvases (cards, full-screen dialog, PNG/SVG export). Inter has no Thai glyphs, so a Thai-capable
+// system font must follow it, or canvas text can render as boxes.
+const CHART_FONT = "'Inter', 'Leelawadee UI', 'Tahoma', sans-serif";
+
+// Fake results for plots drawn on the map, keyed by plot id. There are no preset plots: every card
+// is built on draw:complete from FAKE_DATA.makeDrawnPlot().
 const drawnPlotData = {};
-const plotData = (id) => FAKE_DATA.plots[id] || drawnPlotData[id];
+const plotData = (id) => drawnPlotData[id];
 
 // Every plot that currently has a result card, in card order.
 function cardPlotIds() {
@@ -137,7 +156,7 @@ function cardHtml(id) {
       html += `
           <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
             <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
-              <span class="text-xs text-gray-500 truncate min-w-0">Compare histograms by BAKA Index</span>
+              <span class="text-xs text-gray-500 leading-snug min-w-0">${cardTitle('histogram')}</span>
               <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons('histogram', id)}
                 <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="histogram" data-id="${id}">${EXPAND_ICON}</button>
               </div>
@@ -151,7 +170,7 @@ function cardHtml(id) {
       html += `
           <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
             <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
-              <span class="text-xs text-gray-500 truncate min-w-0">BAKA Index: Sugarcane Growth</span>
+              <span class="text-xs text-gray-500 leading-snug min-w-0">${cardTitle('line')}</span>
               <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons('line', id)}
                 <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="line" data-id="${id}">${EXPAND_ICON}</button>
               </div>
@@ -165,7 +184,7 @@ function cardHtml(id) {
       html += `
           <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
             <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
-              <span class="text-xs text-gray-500 truncate min-w-0">Compare proportions by BAKA Index</span>
+              <span class="text-xs text-gray-500 leading-snug min-w-0">${cardTitle('doughnut')}</span>
               <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons('doughnut', id)}
                 <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="doughnut" data-id="${id}">${EXPAND_ICON}</button>
               </div>
@@ -188,7 +207,7 @@ function renderSidebar(container) {
 
   let html = `<div class="flex flex-col h-full overflow-y-auto bg-white">`;
 
-  Object.keys(FAKE_DATA.plots).forEach(id => { html += cardHtml(id); });
+  // No cards at start: each drawn plot adds its own card (draw:complete), before this section.
 
   // Result export section (report appendix fig. 4: download options at the bottom of the results panel)
   html += `
@@ -211,10 +230,8 @@ function initCharts(container) {
   }
   
   // Set default global styling for charts
-  Chart.defaults.font.family = "'Inter', 'Sarabun', sans-serif";
+  Chart.defaults.font.family = CHART_FONT;
   Chart.defaults.color = '#64748b'; // text-slate-500
-
-  Object.keys(FAKE_DATA.plots).forEach(initChartsFor);
 }
 
 function initChartsFor(id) {
@@ -281,7 +298,7 @@ function initChartsFor(id) {
             labels: plot.lineData.labels,
             datasets: [
               {
-                label: 'BAKA Index',
+                label: 'บาก้าอินเด็กซ์',
                 data: plot.lineData.values,
                 borderColor: '#eab308', // yellow-500
                 backgroundColor: 'rgba(234, 179, 8, 0.1)',
@@ -368,7 +385,7 @@ function initChartsFor(id) {
 }
 
 function setupInteractions(container) {
-  // Delegated on the panel so cards added later (drawn plots) behave the same as the preset ones.
+  // Delegated on the panel because every card is added later (one per drawn plot).
   container.addEventListener('click', (e) => {
     const toggle = e.target.closest('.card-toggle');
     if (toggle) {
@@ -446,7 +463,7 @@ function buildChartConfig(type, id) {
       data: {
         labels: plot.lineData.labels,
         datasets: [{ 
-          label: 'BAKA Index', 
+          label: 'บาก้าอินเด็กซ์', 
           data: plot.lineData.values, 
           borderColor: '#eab308', 
           backgroundColor: 'rgba(234, 179, 8, 0.1)', 
@@ -477,13 +494,6 @@ function buildChartConfig(type, id) {
 // Result export (UX report: download analysis results as .PNG, .SVG and .CSV)
 // ---------------------------------------------------------------------------
 
-const CHART_TITLES = {
-  histogram: 'Compare histograms by BAKA Index',
-  line: 'BAKA Index: Sugarcane Growth',
-  doughnut: 'Compare proportions by BAKA Index',
-};
-
-const TYPE_LABEL_TH = { histogram: 'ฮิสโทแกรม', line: 'กราฟเส้น', doughnut: 'กราฟสัดส่วน' };
 
 // Returns { header: [...], rows: [[...], ...] } for one chart of one plot.
 function chartTable(type, id) {
@@ -491,14 +501,14 @@ function chartTable(type, id) {
   if (type === 'histogram' && plot.histogramData) {
     const h = plot.histogramData;
     return {
-      header: ['BAKA Index', ...histSeriesLabels()],
+      header: ['บาก้าอินเด็กซ์', ...histSeriesLabels()],
       rows: h.labels.map((l, i) => [l, h.dataset1[i] ?? '', h.dataset2[i] ?? '']),
     };
   }
   if (type === 'line' && plot.lineData) {
     const d = plot.lineData;
     return {
-      header: ['ช่วงเวลา', 'BAKA Index', 'เกณฑ์ (threshold)'],
+      header: ['ช่วงเวลา', 'บาก้าอินเด็กซ์', 'เกณฑ์'],
       rows: d.labels.map((l, i) => [l, d.values[i] ?? '', d.threshold ?? '']),
     };
   }
@@ -577,7 +587,7 @@ function renderChartPng(type, id) {
   config.options.animation = false;
   config.options.devicePixelRatio = 1;
   config.options.plugins = config.options.plugins || {};
-  config.options.plugins.title = { display: true, text: `${CHART_TITLES[type]} : แปลง ${id}`, font: { size: 16 } };
+  config.options.plugins.title = { display: true, text: `${CHART_TITLES[type]} : แปลง ${id}`, font: { size: 16, family: CHART_FONT } };
   config.plugins = [whiteBg];
 
   let dataUrl = null;
@@ -630,18 +640,16 @@ function exportChart(fmt, type, id) {
   }
 
   if (fmt === 'svg') {
-    // Mockup-grade SVG: the rendered chart embedded as an <image>, plus a text title.
-    const titleH = 32;
+    // Mockup-grade SVG: the rendered chart (which already carries its Thai title) embedded as an
+    // <image>, with the same title in the SVG <title> element.
     const title = `${CHART_TITLES[type]} : แปลง ${id}`;
     const svg =
       `<?xml version="1.0" encoding="UTF-8"?>\n` +
       `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
-      `width="${EXPORT_W}" height="${EXPORT_H + titleH}" viewBox="0 0 ${EXPORT_W} ${EXPORT_H + titleH}">\n` +
+      `width="${EXPORT_W}" height="${EXPORT_H}" viewBox="0 0 ${EXPORT_W} ${EXPORT_H}">\n` +
       `  <title>${escapeXml(title)}</title>\n` +
       `  <rect width="100%" height="100%" fill="#ffffff"/>\n` +
-      `  <text x="12" y="22" font-family="Inter, Sarabun, sans-serif" font-size="14" fill="#334155">` +
-      `${escapeXml(`BAKA Index - แปลง ${id} - ${TYPE_LABEL_TH[type] || type}`)}</text>\n` +
-      `  <image x="0" y="${titleH}" width="${EXPORT_W}" height="${EXPORT_H}" href="${png}" xlink:href="${png}"/>\n` +
+      `  <image x="0" y="0" width="${EXPORT_W}" height="${EXPORT_H}" href="${png}" xlink:href="${png}"/>\n` +
       `</svg>\n`;
     downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${base}.svg`);
     return toast(`ดาวน์โหลด ${base}.svg แล้ว`);

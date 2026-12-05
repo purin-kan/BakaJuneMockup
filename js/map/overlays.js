@@ -25,23 +25,37 @@ const MODE_CURSOR = {
   [TOOL_DELETE]: 'default'
 };
 
-// viewBox in photo space: assets/satellite.png is 1490x778, so 100 units tall = 191.5 units wide.
-const VB_W = 191.5;
-const VB_H = 100;
+// Coordinate systems (the map is a pannable, zoomable view of one photo):
+//   natural px  pixels of assets/satellite.png (NAT_W x NAT_H).
+//   plot units  natural px / PLOT_UNIT_PX. All plot geometry (drawn shapes, heat rasters, the svg
+//               viewBox, every *_DIST / stroke / font constant below) is in plot units, so the
+//               photo is PLOT_W x PLOT_H units. At the default zoom (2 screen px per natural px)
+//               one unit is 10 screen px.
+//   client px   screen position. The view state {scale, tx, ty} maps natural px to px inside
+//               #map-container: x = tx + natX * scale (scale = screen px per natural px).
+// The photo div gets background-size/position from the view, and the svg (covering
+// #map-container exactly) gets the visible region as its viewBox, so plots stay pinned.
+const NAT_W = 2575;
+const NAT_H = 988;
+const PLOT_UNIT_PX = 5;
+const PLOT_W = NAT_W / PLOT_UNIT_PX;   // 515
+const PLOT_H = NAT_H / PLOT_UNIT_PX;   // 197.6
 
-// The photo is centred on the visible map. On the main screen that is right of the left sidebar
-// (325px wide), so the photo and this svg are both widened by that much past the map's right edge
-// (clipped by overflow-hidden). With results shown the right sidebar covers the same width, so the
-// extra width goes back to 0 (centred between the sidebars). Width animates like a map pan.
-const PHOTO_SHIFT_PX = 325;
+const MAX_SCALE = 3;          // 3x natural; the minimum is "photo just covers the map"
+const DEFAULT_SCALE = 2;
+const ZOOM_STEP = 1.25;       // +/- buttons
+const PAN_THRESHOLD_PX = 4;   // a press that moves less than this is still a click
+const LEFT_SIDEBAR_PX = 325;  // initial view is centred on the map area right of the left sidebar
+const START_POINT = [NAT_W / 2, NAT_H / 2];   // natural px shown at that centre
 
 // Processed plots: a pixel grid in the legend's BAKA Index colours (0.0 … 0.7, js/panels/legend.js),
 // clipped to the outline, like the real app's index raster.
 const HEAT_COLORS = ['#7B1A00', '#E06000', '#F5C07A', '#FFFF00', '#AEDD8A', '#5CC44A', '#2A9A2A', '#006600'];
-const HEAT_CELL = 1.2;       // viewBox units per raster cell
+const HEAT_CELL = 1.0;       // plot units per raster cell (5 natural px: ~8 cells across a 40 px field)
+const HEAT_MAX_CELLS = 4000; // cap per plot: larger plots get coarser cells
 
-const CLOSE_DIST = 2;      // viewBox units: clicking this close to the first vertex closes the polygon
-const DUP_DIST = 0.4;      // viewBox units: a click this close to the last vertex is ignored (dblclick)
+const CLOSE_PX = 20;       // screen px: clicking this close to the first vertex closes the polygon
+const DUP_PX = 4;          // screen px: a click this close to the last vertex is ignored (dblclick)
 const SCAN_MS = 600;       // auto-detect "scanning" animation duration
 
 const DRAWN_FILL = 'rgba(34, 197, 94, 0.25)';
@@ -65,7 +79,7 @@ function fmt(points) {
   return points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
 }
 
-// Ramer-Douglas-Peucker on a closed outline (viewBox units) to drop the near-collinear ray points.
+// Ramer-Douglas-Peucker on a closed outline (plot units) to drop the near-collinear ray points.
 function simplify(points, eps) {
   if (points.length < 8) return points;
   const rdp = (pts) => {
@@ -86,8 +100,8 @@ function simplify(points, eps) {
   return out.length >= 3 ? out : points;
 }
 
-// Rough area in ไร่ from viewBox units² (calibrated so preset plot 1 ≈ 3.9 ไร่). Fake but consistent.
-const RAI_PER_UNIT2 = 0.0169;
+// Rough area in ไร่ from plot units² (a 40x60 natural px field = 8x12 units ≈ 5 ไร่). Fake but consistent.
+const RAI_PER_UNIT2 = 0.052;
 function polygonArea(points) {
   let a = 0;
   for (let i = 0; i < points.length; i++) {
@@ -126,30 +140,27 @@ class MapOverlays {
     this.svg = document.getElementById('map-overlays');
     if (!this.svg) return;
 
-    // Plot coordinates live in photo space: the viewBox has the photo's aspect ratio (1490x778 →
-    // 191.5 x 100 units) and 'slice' scales it exactly like the photo's CSS background-size: cover
-    // (centred), so plots stay pinned to the fields at any window size.
-    this.svg.setAttribute('viewBox', `0 0 ${VB_W} ${VB_H}`);
-    this.svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
-
-    // Ensure the SVG covers its container
-    this.svg.style.height = '100%';
-    this.svg.style.position = 'absolute';
-    this.svg.style.top = '0';
-    this.svg.style.left = '0';
-    this.svg.classList.remove('inset-0', 'w-full');
-    this.photo = document.querySelector('#map-container > .bg-cover');
-    if (this.photo) {
-      this.photo.classList.remove('inset-0');
-      Object.assign(this.photo.style, { top: '0', left: '0', height: '100%' });
-    }
-    this.setPhotoShift(store.currentState !== AppState.PROCESSED);
-    requestAnimationFrame(() => {
-      [this.svg, this.photo].forEach(n => { if (n) n.style.transition = 'width 0.3s'; });
+    // The svg covers #map-container exactly; its viewBox (plot units) is the visible part of the
+    // photo, set from the view state in renderView(). The svg always takes the pointer: it is the
+    // map's pan / zoom / click surface (floating panels sit above it).
+    this.map = document.getElementById('map-container') || this.svg.parentNode;
+    this.svg.setAttribute('preserveAspectRatio', 'none');
+    Object.assign(this.svg.style, {
+      position: 'absolute', top: '0', left: '0', width: '100%', height: '100%',
+      zIndex: '10', pointerEvents: 'auto', touchAction: 'none', userSelect: 'none'
     });
-    this.svg.style.zIndex = '10';
+    this.photo = document.getElementById('map-photo');
+    if (this.photo) this.photo.style.backgroundRepeat = 'no-repeat';
 
-    // Preset plots (FAKE_DATA.polygons), shown in every state (see stylePlots).
+    // View state: scale = screen px per natural px; (tx, ty) = photo origin in px from the map's top-left.
+    this.view = { scale: DEFAULT_SCALE, tx: 0, ty: 0 };
+    this.viewSize = null;        // map size the view was last laid out for: { w, h }
+    this.renderQueued = false;
+    this.pan = null;             // { pointerId, x0, y0, tx0, ty0, active } while a press may pan
+    this.suppressClick = false;  // the click that ends a pan must not act as a click
+    this.initView();
+
+    // Preset plots (FAKE_DATA.polygons, now empty): the preset path is kept only for that data.
     this.polygons = {};
     this.labels = {};
 
@@ -159,14 +170,236 @@ class MapOverlays {
 
     this.mode = null;          // active drawing mode (one of the TOOL_* modes) or null
     this.draft = [];           // vertices of the in-progress manual polygon
-    this.cursorPt = null;      // last pointer position (viewBox units) for the rubber band
+    this.cursorPt = null;      // last pointer position (plot units) for the rubber band
     this.drag = null;          // { shape, start, orig } while moving a shape in ขยับ mode
 
     this.renderInitialPolygons();
     this.renderDrawLayers();
     this.setupListeners();
     this.setupDrawing();
+    this.setupPanZoom();
     this.applyMode(null);
+    this.renderView();
+  }
+
+  // ---------------------------------------------------------------------------
+  // View state (pan / zoom)
+  // ---------------------------------------------------------------------------
+
+  mapSize() {
+    return { w: this.map.clientWidth, h: this.map.clientHeight };
+  }
+
+  minScale({ w, h } = this.mapSize()) {
+    return Math.max(w / NAT_W, h / NAT_H);
+  }
+
+  initView() {
+    const size = this.mapSize();
+    if (!size.w || !size.h) return;   // not laid out yet: the ResizeObserver lays it out
+    const scale = Math.min(MAX_SCALE, Math.max(this.minScale(size), DEFAULT_SCALE));
+    const cx = Math.min(size.w, LEFT_SIDEBAR_PX) + (size.w - Math.min(size.w, LEFT_SIDEBAR_PX)) / 2;
+    this.viewSize = size;
+    this.setView(scale, cx - START_POINT[0] * scale, size.h / 2 - START_POINT[1] * scale);
+  }
+
+  // Set the view (clamped so the photo always covers the map) and schedule a render.
+  setView(scale, tx, ty) {
+    const size = this.viewSize || this.mapSize();
+    const s = Math.min(MAX_SCALE, Math.max(this.minScale(size), scale));
+    this.view = {
+      scale: s,
+      tx: Math.min(0, Math.max(size.w - NAT_W * s, tx)),
+      ty: Math.min(0, Math.max(size.h - NAT_H * s, ty))
+    };
+    if (!this.renderQueued) {
+      this.renderQueued = true;
+      requestAnimationFrame(() => { this.renderQueued = false; this.renderView(); });
+    }
+  }
+
+  // Zoom by factor k about a point given in px from the map's top-left.
+  zoomAt(k, px, py) {
+    const { scale, tx, ty } = this.view;
+    const size = this.viewSize || this.mapSize();
+    const s = Math.min(MAX_SCALE, Math.max(this.minScale(size), scale * k));
+    const nx = (px - tx) / scale, ny = (py - ty) / scale;   // natural px under the point
+    this.setView(s, px - nx * s, py - ny * s);
+  }
+
+  // Map area not covered by the side panels, in px from the map's top-left: { left, right, top, bottom }.
+  freeArea() {
+    const m = this.map.getBoundingClientRect();
+    const area = { left: 0, right: m.width, top: 0, bottom: m.height };
+    const visible = (node) => node && !node.classList.contains('hidden') && node.getClientRects().length;
+    const left = document.getElementById('panel-leftSidebar');
+    const right = document.getElementById('panel-rightSidebar');
+    if (visible(left)) area.left = Math.max(0, Math.min(m.width, left.getBoundingClientRect().right - m.left));
+    if (visible(right)) area.right = Math.max(area.left, Math.min(m.width, right.getBoundingClientRect().left - m.left));
+    if (area.right - area.left < 120) { area.left = 0; area.right = m.width; }   // panels cover it all
+    return area;
+  }
+
+  // Natural-px bounding box of the given plot numbers' outlines, or null.
+  plotsBox(ids) {
+    const want = new Set(ids.map(String));
+    let box = null;
+    this.shapes.forEach(shape => {
+      if (!want.has(String(shape.num))) return;
+      shape.points.forEach(([x, y]) => {
+        const nx = x * PLOT_UNIT_PX, ny = y * PLOT_UNIT_PX;
+        box = box
+          ? { minX: Math.min(box.minX, nx), maxX: Math.max(box.maxX, nx), minY: Math.min(box.minY, ny), maxY: Math.max(box.maxY, ny) }
+          : { minX: nx, maxX: nx, minY: ny, maxY: ny };
+      });
+    });
+    return box;
+  }
+
+  // Show the given plots in the free map area (between the visible sidebars). keepScale: only pan,
+  // unless the plots do not fit at the current zoom. Returns false if none of them exist.
+  focusPlots(ids, { keepScale = false } = {}) {
+    const box = this.plotsBox(ids);
+    if (!box) return false;
+    const a = this.freeArea();
+    const pad = 60;
+    const bw = Math.max(1, box.maxX - box.minX), bh = Math.max(1, box.maxY - box.minY);
+    const fit = Math.min((a.right - a.left - 2 * pad) / bw, (a.bottom - a.top - 2 * pad) / bh);
+    const scale = keepScale ? Math.min(this.view.scale, fit) : fit;
+    const size = this.viewSize || this.mapSize();
+    const s = Math.min(MAX_SCALE, Math.max(this.minScale(size), scale));
+    const cx = (a.left + a.right) / 2, cy = (a.top + a.bottom) / 2;
+    this.setView(s, cx - (box.minX + box.maxX) / 2 * s, cy - (box.minY + box.maxY) / 2 * s);
+    return true;
+  }
+
+  // True if any part of a plot's outline is outside the free map area on screen.
+  plotsHidden(ids) {
+    const box = this.plotsBox(ids);
+    if (!box) return false;
+    const a = this.freeArea();
+    const { scale, tx, ty } = this.view;
+    return tx + box.minX * scale < a.left || tx + box.maxX * scale > a.right ||
+      ty + box.minY * scale < a.top || ty + box.maxY * scale > a.bottom;
+  }
+
+  // Keep the natural point at the map centre in the centre when the map changes size.
+  onResize() {
+    const size = this.mapSize();
+    if (!size.w || !size.h) return;
+    if (!this.viewSize) { this.initView(); return; }
+    const { scale, tx, ty } = this.view;
+    const nx = (this.viewSize.w / 2 - tx) / scale, ny = (this.viewSize.h / 2 - ty) / scale;
+    this.viewSize = size;
+    const s = Math.max(this.minScale(size), scale);
+    this.setView(s, size.w / 2 - nx * s, size.h / 2 - ny * s);
+    this.renderView();   // render now so nothing lags a frame behind the resized layout
+  }
+
+  renderView() {
+    if (!this.viewSize) return;
+    const { scale, tx, ty } = this.view;
+    const { w, h } = this.viewSize;
+    if (this.photo) {
+      this.photo.style.backgroundSize = `${(NAT_W * scale).toFixed(2)}px ${(NAT_H * scale).toFixed(2)}px`;
+      this.photo.style.backgroundPosition = `${tx.toFixed(2)}px ${ty.toFixed(2)}px`;
+    }
+    const u = PLOT_UNIT_PX * scale;   // screen px per plot unit
+    this.svg.setAttribute('viewBox',
+      `${(-tx / u).toFixed(4)} ${(-ty / u).toFixed(4)} ${(w / u).toFixed(4)} ${(h / u).toFixed(4)}`);
+    this.sizeLabels();
+  }
+
+  // Plot numbers: 14-26 screen px whatever the zoom, so they stay readable from min zoom to 3x.
+  sizeLabels() {
+    const u = this.unitPx();
+    const fontPx = Math.min(26, Math.max(14, 13 * this.view.scale));
+    const fs = (fontPx / u).toFixed(3), sw = (fontPx / u * 0.12).toFixed(3);
+    this.svg.querySelectorAll('.ov-label').forEach(t => {
+      t.setAttribute('font-size', fs);
+      t.setAttribute('stroke-width', sw);
+    });
+  }
+
+  // Screen px per plot unit at the current zoom.
+  unitPx() {
+    return PLOT_UNIT_PX * this.view.scale;
+  }
+
+  // Client rect of the whole displayed photo (used by auto-draw's detectFieldAt).
+  photoClientRect(view = this.view) {
+    const r = this.map.getBoundingClientRect();
+    return {
+      left: r.left + view.tx, top: r.top + view.ty,
+      width: NAT_W * view.scale, height: NAT_H * view.scale
+    };
+  }
+
+  setupPanZoom() {
+    if (window.ResizeObserver) new ResizeObserver(() => this.onResize()).observe(this.map);
+    else window.addEventListener('resize', () => this.onResize());
+
+    this.svg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      // No zoom while a shape is being moved in ขยับ: its drag offset is in plot units.
+      if (this.drag) return;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+      const r = this.map.getBoundingClientRect();
+      this.zoomAt(Math.exp(-dy * 0.0015), e.clientX - r.left, e.clientY - r.top);
+      // A press that may pan keeps going from the zoomed view (setView updates this.view now).
+      if (this.pan) {
+        Object.assign(this.pan, { x0: e.clientX, y0: e.clientY, tx0: this.view.tx, ty0: this.view.ty });
+      }
+    }, { passive: false });
+
+    const zoomCentre = (k) => {
+      const { w, h } = this.viewSize || this.mapSize();
+      this.zoomAt(k, w / 2, h / 2);
+    };
+    const zin = document.getElementById('zoom-in');
+    const zout = document.getElementById('zoom-out');
+    if (zin) zin.addEventListener('click', () => zoomCentre(ZOOM_STEP));
+    if (zout) zout.addEventListener('click', () => zoomCentre(1 / ZOOM_STEP));
+
+    // Pan: a primary-button press anywhere on the map (except a shape being moved in ขยับ) pans
+    // once it travels PAN_THRESHOLD_PX; shorter presses stay clicks.
+    const endPan = (e) => {
+      const p = this.pan;
+      if (!p || (e && e.pointerId !== p.pointerId)) return;
+      if (p.active) {
+        this.svg.classList.remove('ov-panning');
+        this.lastPanEnd = performance.now();
+        this.renderView();   // land the final position now rather than on the next frame
+        try { this.svg.releasePointerCapture(p.pointerId); } catch (_) { /* ignore */ }
+      }
+      this.pan = null;
+    };
+    this.svg.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      this.suppressClick = false;
+      if (this.drag) return;   // ขยับ started moving a shape (listener registered earlier)
+      this.pan = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, tx0: this.view.tx, ty0: this.view.ty, active: false };
+    });
+    this.svg.addEventListener('pointermove', (e) => {
+      const p = this.pan;
+      if (!p || e.pointerId !== p.pointerId) return;
+      // The button was released somewhere the svg did not hear about (over a panel, outside the
+      // window): stop rather than pan with no button held.
+      if (!(e.buttons & 1)) { endPan(); return; }
+      const dx = e.clientX - p.x0, dy = e.clientY - p.y0;
+      if (!p.active) {
+        if (Math.hypot(dx, dy) < PAN_THRESHOLD_PX) return;
+        p.active = true;
+        this.suppressClick = true;
+        this.svg.classList.add('ov-panning');
+        try { this.svg.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      }
+      this.setView(this.view.scale, p.tx0 + dx, p.ty0 + dy);
+    });
+
+    // On window, not the svg: a short press released over a panel never reaches the svg.
+    window.addEventListener('pointerup', endPan);
+    window.addEventListener('pointercancel', endPan);
   }
 
   renderInitialPolygons() {
@@ -201,7 +434,8 @@ class MapOverlays {
         'dominant-baseline': 'middle',
         stroke: 'rgba(0, 0, 0, 0.45)',
         'stroke-width': '0.35',
-        'paint-order': 'stroke'
+        'paint-order': 'stroke',
+        class: 'ov-label'
       });
       label.style.pointerEvents = 'none';
       label.textContent = id;   // plot numbers are always shown (selection view)
@@ -235,12 +469,6 @@ class MapOverlays {
     this.shapes && this.shapes.forEach(shape => paint(shape.poly, shape.g, String(shape.num)));
   }
 
-  setPhotoShift(on) {
-    const width = `calc(100% + ${on ? PHOTO_SHIFT_PX : 0}px)`;
-    this.svg.style.width = width;
-    if (this.photo) this.photo.style.width = width;
-  }
-
   // Add, refresh or remove a plot's index raster. Rebuilt only when its outline changes.
   setHeat(g, poly, id, on) {
     let heat = g.querySelector(':scope > .ov-heat');
@@ -267,12 +495,15 @@ class MapOverlays {
     heat.dataset.points = pointsAttr;
     const pts = pointsAttr.trim().split(/\s+/).map(p => p.split(',').map(Number));
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-    // Grid anchored to the viewBox (not the plot) so cells line up like a real raster.
-    const x0 = Math.floor(Math.min(...xs) / HEAT_CELL) * HEAT_CELL;
-    const y0 = Math.floor(Math.min(...ys) / HEAT_CELL) * HEAT_CELL;
+    // Cells grow for very large plots so one raster stays at most ~HEAT_MAX_CELLS <rect>s.
+    const bboxArea = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+    const cell = Math.max(HEAT_CELL, Math.sqrt(bboxArea / HEAT_MAX_CELLS));
+    // Grid anchored to the photo (not the plot) so cells line up like a real raster.
+    const x0 = Math.floor(Math.min(...xs) / cell) * cell;
+    const y0 = Math.floor(Math.min(...ys) / cell) * cell;
     const cells = [];
-    for (let y = y0; y < Math.max(...ys); y += HEAT_CELL) {
-      for (let x = x0; x < Math.max(...xs); x += HEAT_CELL) cells.push([x, y]);
+    for (let y = y0; y < Math.max(...ys); y += cell) {
+      for (let x = x0; x < Math.max(...xs); x += cell) cells.push([x, y]);
     }
     // Smooth seeded noise per plot, then map ranks onto the plot's own histogram so the raster
     // matches the result card (fake data, js/data/plots.data.js).
@@ -281,7 +512,7 @@ class MapOverlays {
     const noise = cells.map(([x, y]) =>
       Math.sin(x * 0.35 + ph[0]) + Math.sin(y * 0.31 + ph[1]) +
       0.8 * Math.sin((x + y) * 0.22 + ph[2]) + 0.6 * Math.sin((x - y) * 0.5 + ph[3]) + rnd() * 0.9);
-    const plot = FAKE_DATA.plots[id] || FAKE_DATA.makeDrawnPlot(id);
+    const plot = FAKE_DATA.makeDrawnPlot(id);
     const hist = (plot.histogramData && plot.histogramData.dataset1) || [0, 0, 1, 2, 3, 2, 1, 0, 0];
     const total = hist.reduce((a, b) => a + b, 0) || 1;
     const order = noise.map((n, i) => i).sort((a, b) => noise[a] - noise[b]);
@@ -291,7 +522,7 @@ class MapOverlays {
       while ((rank + 0.5) / order.length > cum && bin < hist.length - 1) cum += hist[++bin] / total;
       value[ci] = bin; // histogram label index i = BAKA value 0.1 * (i + 1)
     });
-    const size = (HEAT_CELL + 0.04).toFixed(2); // slight overlap: no hairline seams
+    const size = (cell + 0.04).toFixed(2); // slight overlap: no hairline seams
     cells.forEach(([x, y], i) => {
       heat.appendChild(el('rect', {
         x: x.toFixed(2), y: y.toFixed(2), width: size, height: size,
@@ -333,9 +564,18 @@ class MapOverlays {
     bus.on('plot:toggle', () => this.stylePlots());
     bus.on('draw:removed', () => this.stylePlots());
 
+    bus.on('map:focusPlots', ({ ids }) => this.focusPlots(ids || []));
+
     bus.on('state:change', ({ state }) => {
-      this.setPhotoShift(state !== AppState.PROCESSED);
       this.stylePlots();
+      // Results: if a processed plot sits under the results sidebar (or the left one), bring the
+      // processed plots into the free area. Measured a frame later, once the sidebar has shown.
+      if (state === AppState.PROCESSED) {
+        requestAnimationFrame(() => {
+          const ids = Object.keys(store.processedPlots);
+          if (this.plotsHidden(ids)) this.focusPlots(ids, { keepScale: true });
+        });
+      }
       // The sidebar (and its tool buttons) is disabled while processing, so exit any active
       // drawing mode through the bus; leftSidebar clears its highlight from the same event.
       if (state === AppState.PROCESSING && (this.mode || store.activeTool)) {
@@ -378,41 +618,36 @@ class MapOverlays {
     if (tool !== TOOL_MOVE) this.endDrag();
 
     this.mode = tool;
+    // The svg always takes the pointer (pan / zoom); with no tool the map shows a grab cursor.
     if (tool) {
-      this.svg.style.pointerEvents = 'auto';
       this.svg.style.cursor = MODE_CURSOR[tool];
       this.svg.dataset.ovMode = MODE_ATTR[tool];
     } else {
-      this.svg.style.pointerEvents = 'none';
-      this.svg.style.cursor = '';
+      this.svg.style.cursor = 'grab';
       delete this.svg.dataset.ovMode;
     }
   }
 
-  // Client px -> viewBox units (handles preserveAspectRatio letterboxing via the screen CTM).
-  toSvg(clientX, clientY) {
-    const ctm = this.svg.getScreenCTM();
-    if (!ctm) return [0, 0];
-    const pt = this.svg.createSVGPoint();
-    pt.x = clientX;
-    pt.y = clientY;
-    const p = pt.matrixTransform(ctm.inverse());
-    return [p.x, p.y];
+  // Client px -> plot units, from the view state (or a snapshot of it, see autoDetect).
+  toSvg(clientX, clientY, view = this.view) {
+    const r = this.map.getBoundingClientRect();
+    const u = PLOT_UNIT_PX * view.scale;
+    return [(clientX - r.left - view.tx) / u, (clientY - r.top - view.ty) / u];
   }
 
-  // Visible part of the photo in viewBox units. With 'slice' (cover) the window crops the photo,
-  // so shapes are clamped to what is actually on screen.
-  visibleBounds() {
-    const r = (document.getElementById('map-container') || this.svg).getBoundingClientRect();
-    const [x0, y0] = this.toSvg(r.left, r.top);
-    const [x1, y1] = this.toSvg(r.right, r.bottom);
-    return {
-      minX: Math.max(0, x0), maxX: Math.min(VB_W, x1),
-      minY: Math.max(0, y0), maxY: Math.min(VB_H, y1)
-    };
+  // Plot units -> client px.
+  toClient(x, y, view = this.view) {
+    const r = this.map.getBoundingClientRect();
+    const u = PLOT_UNIT_PX * view.scale;
+    return [r.left + view.tx + x * u, r.top + view.ty + y * u];
   }
 
-  clampPoint([x, y], b = this.visibleBounds()) {
+  // Shapes are clamped to the photo (the user can pan, so not to what is on screen).
+  photoBounds() {
+    return { minX: 0, maxX: PLOT_W, minY: 0, maxY: PLOT_H };
+  }
+
+  clampPoint([x, y], b = this.photoBounds()) {
     return [
       Math.min(b.maxX, Math.max(b.minX, x)),
       Math.min(b.maxY, Math.max(b.minY, y))
@@ -421,6 +656,8 @@ class MapOverlays {
 
   setupDrawing() {
     this.svg.addEventListener('click', (e) => {
+      // The press was a pan, not a click.
+      if (this.suppressClick) { this.suppressClick = false; return; }
       // The 2nd click of a double-click is handled by the dblclick listener (draw: close polygon;
       // auto: avoid placing two shapes).
       if (e.detail > 1 && (this.mode === TOOL_DRAW || this.mode === TOOL_AUTO)) return;
@@ -447,6 +684,7 @@ class MapOverlays {
     this.svg.addEventListener('dblclick', (e) => {
       if (this.mode !== TOOL_DRAW) return;
       e.preventDefault();
+      if (this.lastPanEnd && performance.now() - this.lastPanEnd < 500) return;   // a pan, not a dblclick
       this.finishDraft();
     });
 
@@ -464,7 +702,7 @@ class MapOverlays {
       }
     });
 
-    // ขยับ: drag a drawn shape.
+    // ขยับ: drag a drawn shape (a press on empty map pans instead, see setupPanZoom).
     this.svg.addEventListener('pointerdown', (e) => {
       if (this.mode !== TOOL_MOVE || e.button !== 0) return;
       const shape = this.shapeFromEvent(e);
@@ -474,7 +712,7 @@ class MapOverlays {
         shape,
         start: this.toSvg(e.clientX, e.clientY),
         orig: shape.points.map(p => [...p]),
-        bounds: this.visibleBounds(),
+        bounds: this.photoBounds(),   // the photo
         pointerId: e.pointerId
       };
       shape.g.classList.add('ov-dragging');
@@ -487,7 +725,7 @@ class MapOverlays {
       const [x, y] = this.toSvg(e.clientX, e.clientY);
       let dx = x - start[0];
       let dy = y - start[1];
-      // Keep the whole shape on screen: clamp the translation by the shape's bounding box.
+      // Keep the whole shape on the photo: clamp the translation by the shape's bounding box.
       const xs = orig.map(p => p[0]);
       const ys = orig.map(p => p[1]);
       dx = Math.min(bounds.maxX - Math.max(...xs), Math.max(bounds.minX - Math.min(...xs), dx));
@@ -541,8 +779,9 @@ class MapOverlays {
 
   addVertex(pt) {
     const n = this.draft.length;
-    if (n && dist(pt, this.draft[n - 1]) < DUP_DIST) return;   // 2nd click of a dblclick
-    if (n >= 3 && dist(pt, this.draft[0]) < CLOSE_DIST) {
+    const u = this.unitPx();
+    if (n && dist(pt, this.draft[n - 1]) < DUP_PX / u) return;   // 2nd click of a dblclick
+    if (n >= 3 && dist(pt, this.draft[0]) < CLOSE_PX / u) {
       this.finishDraft();
       return;
     }
@@ -589,7 +828,7 @@ class MapOverlays {
     this.draftFill.setAttribute('points', pts.length >= 3 ? fmt(pts) : '');
 
     const last = pts[pts.length - 1];
-    const nearFirst = this.cursorPt && pts.length >= 3 && dist(this.cursorPt, pts[0]) < CLOSE_DIST;
+    const nearFirst = this.cursorPt && pts.length >= 3 && dist(this.cursorPt, pts[0]) < CLOSE_PX / this.unitPx();
     if (has && this.cursorPt) {
       const target = nearFirst ? pts[0] : this.cursorPt;
       this.rubberBand.setAttribute('x1', last[0]);
@@ -623,16 +862,17 @@ class MapOverlays {
   async autoDetect(clientX, clientY) {
     if (this.autoBusy) return;
     this.autoBusy = true;
-    const b = this.visibleBounds();
-    const [cx, cy] = this.clampPoint(this.toSvg(clientX, clientY), b);
+    const b = this.photoBounds();
+    const view = { ...this.view };   // the view at click time (the user may pan while it scans)
+    const [cx, cy] = this.clampPoint(this.toSvg(clientX, clientY, view), b);
     this.playScan(cx, cy);
     const minWait = new Promise(r => setTimeout(r, SCAN_MS));
     let points = null;
     let fallback = false;
     try {
-      const photoEl = this.photo || this.svg; // the (widened) photo element: its cover transform
-      const outline = await detectFieldAt(FAKE_DATA.backgroundImage, photoEl.getBoundingClientRect(), clientX, clientY);
-      if (outline) points = simplify(outline.map(([x, y]) => this.clampPoint(this.toSvg(x, y), b)), 0.18);
+      // The rect of the whole displayed photo: autoBound's photo transform is then a direct mapping.
+      const outline = await detectFieldAt(FAKE_DATA.backgroundImage, this.photoClientRect(view), clientX, clientY);
+      if (outline) points = simplify(outline.map(([x, y]) => this.clampPoint(this.toSvg(x, y, view), b)), 0.18);
     } catch (err) {
       console.warn('auto-bound: image analysis unavailable, using a procedural outline', err);
       points = this.detectedShape(cx, cy, b);
@@ -685,8 +925,8 @@ class MapOverlays {
     const rand = prng(seed);
 
     const n = 10 + Math.floor(rand() * 5);            // 10-14 vertices
-    const rx = 6 + rand() * 4;                         // elongated, like a cane field
-    const ry = 4 + rand() * 3;
+    const rx = 4 + rand() * 2;                         // elongated, like a cane field (plot units)
+    const ry = 2.5 + rand() * 1.5;
     const rot = rand() * Math.PI;
     const cosR = Math.cos(rot);
     const sinR = Math.sin(rot);
@@ -739,13 +979,14 @@ class MapOverlays {
       stroke: 'rgba(0, 0, 0, 0.45)',
       'stroke-width': '0.35',
       'paint-order': 'stroke',
-      class: 'ov-shape-label'
+      class: 'ov-shape-label ov-label'
     });
     label.style.pointerEvents = 'none';
     label.textContent = String(num);
 
     g.append(poly, label);
     this.drawnGroup.appendChild(g);
+    this.sizeLabels();
 
     const shape = { id, num, auto, points, g, poly, label };
     this.shapes.set(id, shape);

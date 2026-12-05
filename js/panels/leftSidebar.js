@@ -4,9 +4,9 @@ import { bus, store, AppState } from '../state.js';
 // ---------------------------------------------------------------------------
 // Helpers (pure, no DOM)
 // ---------------------------------------------------------------------------
-const PRESET_PLOT_IDS = [1, 2, 3];
-// Preset plots plus every plot the user has drawn on the map (store.drawnPlots, kept by state.js).
-const allPlotIds = () => [...PRESET_PLOT_IDS, ...Object.keys(store.drawnPlots || {}).map(Number).sort((a, b) => a - b)];
+// Every plot the user has drawn on the map (store.drawnPlots, kept by state.js). There are no
+// preset plots, so the list starts empty.
+const allPlotIds = () => Object.keys(store.drawnPlots || {}).map(Number).sort((a, b) => a - b);
 const MODE_TOOLS = ['วาด', 'วาดอัตโนมัติ', 'ขยับ', 'ลบ'];
 const UNDO_TOOL = 'ย้อนจุด';
 
@@ -432,7 +432,13 @@ export function initLeftSidebar() {
   // The list is re-rendered whenever a plot is drawn or deleted on the map. Drawn plots are tagged
   // วาดเอง / วาดอัตโนมัติ and are selected by default (state.js selects them on draw:complete).
   function renderPlotList() {
-    plotList.innerHTML = allPlotIds().map(id => {
+    const ids = allPlotIds();
+    if (!ids.length) {
+      plotList.innerHTML = `<div id="plot-list-empty" class="text-[11px] text-gray-500 leading-snug px-1 py-1">ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน</div>`;
+      syncCheckAll();
+      return;
+    }
+    plotList.innerHTML = ids.map(id => {
       const drawn = store.drawnPlots && store.drawnPlots[id];
       const tag = drawn
         ? `<span class="ml-auto text-[10px] px-1.5 rounded ${drawn.auto ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-green-50 text-green-700 border border-green-200'}">${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'}</span>`
@@ -449,6 +455,11 @@ export function initLeftSidebar() {
   function syncCheckAll() {
     const checks = plotChecks();
     checkAllPlots.checked = checks.length > 0 && checks.every(c => c.checked);
+    // With no plots there is nothing to select: disable เลือกทั้งหมด so it cannot sit ticked.
+    checkAllPlots.disabled = checks.length === 0;
+    checkAllPlots.parentElement.classList.toggle('opacity-50', checks.length === 0);
+    checkAllPlots.parentElement.classList.toggle('cursor-not-allowed', checks.length === 0);
+    checkAllPlots.parentElement.classList.toggle('cursor-pointer', checks.length > 0);
   }
 
   checkAllPlots.addEventListener('change', (e) => {
@@ -495,8 +506,11 @@ export function initLeftSidebar() {
   function updateStartButton() {
     const hasFunc = !!(store.activeFunction && store.activeFunction.key);
     const hasPlot = allPlotIds().some(id => store.selectedPlots[id]);
+    const noPlots = allPlotIds().length === 0;
     btnStart.disabled = !(hasFunc && hasPlot);
-    if (!hasFunc && !hasPlot) startHint.textContent = 'เลือกฟังก์ชันและแปลงอย่างน้อย 1 แปลงก่อนเริ่ม';
+    if (noPlots && !hasFunc) startHint.textContent = 'วาดแปลงบนแผนที่และเลือกฟังก์ชันก่อนเริ่ม';
+    else if (noPlots) startHint.textContent = 'วาดแปลงบนแผนที่อย่างน้อย 1 แปลงก่อนเริ่ม';
+    else if (!hasFunc && !hasPlot) startHint.textContent = 'เลือกฟังก์ชันและแปลงอย่างน้อย 1 แปลงก่อนเริ่ม';
     else if (!hasFunc) startHint.textContent = 'เลือกฟังก์ชันการวิเคราะห์ก่อนเริ่ม';
     else if (!hasPlot) startHint.textContent = 'เลือกแปลงอย่างน้อย 1 แปลงในข้อ 2 ก่อนเริ่ม';
     else startHint.textContent = `พร้อมประมวลผล "${store.activeFunction.key}"`;
@@ -534,9 +548,10 @@ export function initLeftSidebar() {
   // 5. System tools
   // -------------------------------------------------------------------------
   btnZoom.addEventListener('click', () => {
-    const n = allPlotIds().filter(id => store.selectedPlots[id]).length;
+    const ids = allPlotIds().filter(id => store.selectedPlots[id]);
+    if (ids.length) bus.emit('map:focusPlots', { ids });
     bus.emit('toast', {
-      message: n ? `ซูมไปที่แปลงที่เลือก (${n} แปลง)` : 'ยังไม่ได้เลือกแปลง',
+      message: ids.length ? `ซูมไปที่แปลงที่เลือก (${ids.length} แปลง)` : 'ยังไม่ได้เลือกแปลง',
       ms: 2000
     });
   });

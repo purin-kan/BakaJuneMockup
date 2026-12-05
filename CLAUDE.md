@@ -23,7 +23,8 @@ There is **no build step, no package.json, no test framework, and no linter.** I
   a file with an unbalanced `});` that left the page blank. This is the only automated verification
   available, so also load the page and check the console for errors.
 - **Manual verification:** the dev toolbar is currently disabled (commented out in `js/main.js`), so walk
-  the flow: draw or pick plots (section 1/2) → pick a function (its description appears) →
+  the flow: draw plots on the map (section 1; there are no preset plots, the app starts with none),
+  tick them (section 2) → pick a function (its description appears) →
   **เริ่มประมวลผล** → Processing (~2s bar) → Processed.
 
 ## Architecture
@@ -41,7 +42,9 @@ else is decoupled panel modules that never talk to each other directly.
 - `js/main.js` — entry point. Imports every panel, initializes them, wires the global toast renderer
   and the chart fullscreen modal, then calls `setState(AppState.HOME)`.
 - `js/panels/*.js` — one floating panel each. `js/map/overlays.js` draws the SVG plot polygons +
-  index heatmap. `js/devToolbar.js` is the dev-only state switcher.
+  index heatmap, and owns the map's pan/zoom view (drag pans, wheel and +/- zoom; plot geometry is
+  in plot units = natural photo px / 5, the svg viewBox tracks the visible photo region).
+  `js/devToolbar.js` is the dev-only state switcher.
 
 ### Panel module contract (follow this for any new/edited panel)
 
@@ -52,7 +55,7 @@ else is decoupled panel modules that never talk to each other directly.
   event to `state.js` rather than reaching into another module.
 - Key events: `state:change`, `plot:toggle`, `tool:select`, `func:select`, `date:change`,
   `cloud:auto`, `process:start|cancel|complete`, `mapmode:change`, `maplayer:toggle`, `search:submit`,
-  `toast`, `chart:expand`.
+  `toast`, `chart:expand`, `map:focusPlots`.
 
 ### One initialization pattern (standardized)
 
@@ -65,7 +68,9 @@ create its mount `<div>` in `index.html`, export an `init`, then add the import 
 
 `AppState` drives the UI via **progressive disclosure**: panels show/hide themselves by toggling
 Tailwind's `hidden` class inside their own `state:change` listeners (results/legend/analysis appear
-only in `processed`). Map plots are always shown and numbered: selected plots are solid green,
+only in `processed`). There are no preset plots: every plot is drawn by the user and numbered from 1
+(`FAKE_DATA.plots`/`polygons` are empty; results come from `makeDrawnPlot`). Map plots are always
+shown and numbered: selected plots are solid green,
 unselected ones dashed, and plots with results show the heatmap once processed (clicking a plot with
 no tool active toggles it). Results accumulate across runs in `store.processedPlots`; the result cards
 follow it, not the current checkboxes. ยกเลิก during processing returns to the previous screen, and in
@@ -83,8 +88,9 @@ Screen size: desktop only, minimum width 1024px. Panels use fixed pixel sizes; o
 adapts to a narrow map (BAKA ID box narrows to 260px, map-mode toggle folds to icons, layer panel
 tucks under BAKA ID). Test layout changes at 1024px with the results sidebar open.
 
-Auto-draw (`js/map/autoBound.js`) misses fields bordered by tree lines or the pond (e.g. around the
-pond, lower centre of the photo); this is a known limitation, manual วาด is the fallback.
+Auto-draw (`js/map/autoBound.js`) has known limits on the current photo: it misses narrow strips,
+its outline can leak across low-contrast brown sub-fields, and it accepts a dark-green farm pond as a
+field. Manual วาด is the fallback.
 
 ## Multi-developer setup
 

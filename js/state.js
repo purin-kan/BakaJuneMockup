@@ -24,7 +24,7 @@ export const bus = new EventBus();
 
 export const store = {
   currentState: AppState.HOME,
-  selectedPlots: { 1: true, 2: true, 3: true },
+  selectedPlots: {},   // plotId -> bool. Starts empty: there are no preset plots, the user draws them.
   activeTool: null,
   activeFunction: null,
   dateRange: { start: '', end: '' },
@@ -48,13 +48,15 @@ export const store = {
 //                 (map/overlays removes the last vertex of the in-progress or most recent shape);
 //                 the sidebar emits it but does not keep it highlighted.
 //   draw:complete { shapeId, plotId, auto, areaRai }  emitted by map/overlays when a shape is finished.
-//                 plotId is a number continuing after the preset plots (4, 5, ...). The store adds it
+//                 plotId is a running number starting at 1 (there are no preset plots). The store adds it
 //                 to drawnPlots and selects it (selectedPlots[plotId] = true) before panels hear it.
 //   draw:removed  { shapeId, plotId }  emitted by map/overlays when a shape is deleted; the store
 //                 drops the plot from drawnPlots and selectedPlots.
 //   cloud:manual  { value }           user typed their own cloud-cover value (overrides auto).
 //   process:complete adds every selected plot to store.processedPlots (results accumulate).
 //   process:cancel   while processing → back to the previous screen; while processed → clear results.
+//   map:focusPlots { ids }            pan/zoom the map so these plot numbers fill the map area left
+//                 free by the sidebars (leftSidebar's กลับไปที่แปลง; handled by map/overlays).
 //   func:select   { key, group, desc } selecting a function only shows its description; it does NOT
 //                 start processing. Processing starts with process:start from an explicit start button.
 // ---------------------------------------------------------------------------

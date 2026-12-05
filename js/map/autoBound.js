@@ -1,36 +1,47 @@
 // 1-click auto-bounding (UX report 3.2) for the map overlays.
 //
-// The map background is a single static photo (index.html: #map-container > .bg-cover, CSS
-// background-size: cover, centred). This module reads that photo's pixels and finds the field
-// around a click:
+// The map background is a single static photo (index.html #map-photo). overlays.js passes the
+// on-screen rect of the whole displayed photo, so client px map to photo px by a plain scale and
+// offset. This module reads the photo's pixels and finds the field around a click:
 //
-//   1. Precompute (once) at a fixed working width: a smoothed colour image and an edge map
-//      (thin dark/light lines such as bunds and tree rows, plus brightness gradient).
-//   2. Cast N rays from the click. Along each ray, score every radius by edge strength, minus a
-//      penalty for having crossed pixels unlike the clicked colour, minus a small preference for
-//      nearer edges.
+//   1. Precompute (once) at the photo's natural size: a lightly smoothed colour image and an edge
+//      map (thin dark/light lines such as bunds and tracks, plus colour gradient).
+//   2. Cast N rays from the click. Along each ray, score every radius by edge strength, plus a
+//      reward for each pixel still like the clicked colour, minus penalties for pixels unlike it,
+//      for strong edges already crossed (so the outline stops at the first field boundary) and a
+//      small one for distance.
 //   3. Pick one radius per ray with circular dynamic programming, so the outline follows strong
-//      edges while staying smooth and closed (fields here are convex, so a star-shaped outline fits).
+//      edges while staying smooth and closed, then return its convex hull (fields here are convex).
+//   Clicks on busy texture (roads, villages, tree rows) or bright teal water, and ragged or tiny
+//   outlines (canals, highway lanes), return null.
 //
-// Parameters were tuned on assets/satellite.png at WORK_W = 745 px; keep them in step with WORK_W.
+// Parameters are in natural photo px and were tuned on assets/satellite.png (2575x988, fields
+// ~15-130 px across) against a hand-labelled set of 32 fields and 27 non-field clicks.
 // Owned by map/overlays. No bus traffic here; overlays.js calls detectFieldAt().
 
-const WORK_W = 745;          // working width in px (photo is 1490 wide → half scale)
-const N_RAYS = 120;
-const R_MIN = 4;             // working px
-const R_MAX = 150;
-const MAX_STEP = 3;          // max radius change between neighbouring rays
+const N_RAYS = 144;
+const R_MIN = 3;             // px
+const R_MAX = 90;            // px; the largest fields are ~130 px across
+const MAX_STEP = 2;          // max radius change between neighbouring rays
+const SMOOTH = 2;            // penalty per px of radius change between rays
 const ALPHA = 2;             // weight of "crossed unlike pixels" penalty
+const BETA = 0.5;            // reward per px of radius still like the clicked colour
+const GAMMA = 1;             // penalty per unit of edge strength already crossed above EDGE_T
+const EDGE_T = 18;           // edge strength that counts as a boundary when crossed.
+                             // Measured on 32 test fields: interior p90 mostly 4-17 (up to 33 in
+                             // fields with inner tracks); boundary median 9-38.
+const NEAR = 0.15;           // penalty per px of radius (prefer the nearest strong edge)
 const COLOR_TOL = 25;        // minimum colour tolerance (RGB distance)
-const SMOOTH = 3;            // penalty per px of radius change between rays
-const NEAR = 0.1;            // penalty per px of radius (prefer the nearest strong edge)
-const MIN_AREA = 300;        // working px²; smaller results mean "no field here"
-const VEG_MARGIN = -5;       // click colour with green - red above this is a tree/water, not a field.
-                             // Sampled on satellite.png: fields -14..-30, trees/pond +7..+29.
-const TREE_DARK = 55;        // smoothed luminance below this counts as tree canopy/shadow
-const TREE_GR = -10;         // green - red above this counts as tree/water when measuring an outline
-const MAX_VEG_SHARE = 0.1;   // reject an outline whose inside is more than this share trees/water.
-                             // Measured in-browser on satellite.png: tree-row outline 0.16, fields 0.
+const SM_R = 1;              // colour smoothing radius (the photo is 256-colour, so some banding)
+const LINE_R = 3;            // background radius for the thin-line detector
+const GRAD_W = 1;            // weight of colour gradient in the edge map
+const MIN_AREA = 200;        // px²; smaller outlines mean "no field here" (smallest test field ~240)
+const MAX_AREA = 15000;      // px²; larger outlines mean the trace leaked
+const MIN_SOLIDITY = 0.8;    // outline area / hull area below this = ragged blob, not a field.
+                             // Measured: fields 0.82-0.97; highway, canal, village blobs 0.67-0.81.
+const TEX_MAX = 12;          // raw colour s.d. (5x5) around the click above this = road/village/trees
+const WATER_GR = 12;         // green - red above this, and ...
+const WATER_L = 95;          // ... luminance above this = the bright teal pond
 
 let fieldPromise = null;
 
@@ -77,8 +88,8 @@ function boxBlur(src, w, h, ch, r) {
 
 async function buildField(url) {
   const img = await loadImage(url);
-  const w = WORK_W;
-  const h = Math.round(img.naturalHeight * (WORK_W / img.naturalWidth));
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -93,20 +104,23 @@ async function buildField(url) {
     rgb[i * 3] = r; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = b;
     lum[i] = 0.299 * r + 0.587 * g + 0.114 * b;
   }
-  const sm = boxBlur(rgb, w, h, 3, 2);
+  const sm = boxBlur(rgb, w, h, 3, SM_R);
   const l1 = boxBlur(lum, w, h, 1, 1);
-  const l2 = boxBlur(lum, w, h, 1, 2);
-  const l5 = boxBlur(lum, w, h, 1, 5);
+  const lL = boxBlur(lum, w, h, 1, LINE_R);
   const edge = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
-      const gx = x > 0 && x < w - 1 ? l2[i + 1] - l2[i - 1] : 0;
-      const gy = y > 0 && y < h - 1 ? l2[i + w] - l2[i - w] : 0;
-      edge[i] = Math.abs(l1[i] - l5[i]) + 0.5 * Math.hypot(gx, gy);
+      let g2 = 0;
+      for (let c = 0; c < 3; c++) {
+        const gx = sm[(i + 1) * 3 + c] - sm[(i - 1) * 3 + c];
+        const gy = sm[(i + w) * 3 + c] - sm[(i - w) * 3 + c];
+        g2 += gx * gx + gy * gy;
+      }
+      edge[i] = Math.abs(l1[i] - lL[i]) + GRAD_W * Math.sqrt(g2 / 3);
     }
   }
-  return { w, h, natW: img.naturalWidth, natH: img.naturalHeight, sm, edge };
+  return { w, h, sm, edge, raw: data };
 }
 
 // Start loading/precomputing early (e.g. when the auto-draw tool is picked) so the first click is fast.
@@ -148,15 +162,16 @@ function traceField(f, sx, sy) {
   for (let k = 0; k < N_RAYS; k++) {
     const t = (2 * Math.PI * k) / N_RAYS;
     const dx = Math.cos(t), dy = Math.sin(t);
-    let crossed = 0;
+    let crossed = 0, alike = 0, barrier = 0;
     for (let j = 0; j < nr; j++) {
       const r = R_MIN + j;
       const x = Math.round(sx + dx * r), y = Math.round(sy + dy * r);
       if (x < 0 || y < 0 || x >= w || y >= h) break;
       const i = y * w + x;
       const c = Math.hypot(sm[i * 3] - mu[0], sm[i * 3 + 1] - mu[1], sm[i * 3 + 2] - mu[2]);
-      crossed += Math.max(0, c - tol) / tol;
-      S[k * nr + j] = edge[i] - ALPHA * crossed - NEAR * r;
+      if (c > tol) crossed += (c - tol) / tol; else alike++;
+      S[k * nr + j] = edge[i] + BETA * alike - ALPHA * crossed - GAMMA * barrier - NEAR * r;
+      barrier += Math.max(0, edge[i] - EDGE_T);
     }
   }
 
@@ -198,33 +213,44 @@ function traceField(f, sx, sy) {
   return pts;
 }
 
-// Trees and the pond are green-dominant; the dry cane fields in this photo are brown (red > green).
-function isVegetation(f, sx, sy) {
-  let r = 0, g = 0, n = 0;
+// Clicks that cannot be a field: busy texture (roads, villages, tree rows) or bright teal water.
+// Green crop fields are allowed; canal water has the same colour, so canals are caught later by
+// the outline's size and shape instead.
+function notField(f, sx, sy) {
+  const { w, h, raw } = f;
+  let n = 0, s2 = 0;
+  const s1 = [0, 0, 0];
   for (let y = sy - 2; y <= sy + 2; y++) {
     for (let x = sx - 2; x <= sx + 2; x++) {
-      if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
-      const i = (y * f.w + x) * 3;
-      r += f.sm[i]; g += f.sm[i + 1]; n++;
-    }
-  }
-  return n > 0 && (g - r) / n > VEG_MARGIN;
-}
-
-// Share of tree/water pixels (green-ish or dark) inside the outline, sampled along each ray.
-function vegetationShare(f, sx, sy, pts) {
-  let veg = 0, n = 0;
-  for (const [px, py] of pts) {
-    for (const t of [0.25, 0.5, 0.75, 0.9]) {
-      const x = Math.round(sx + (px - sx) * t), y = Math.round(sy + (py - sy) * t);
-      if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
-      const i = (y * f.w + x) * 3;
-      const r = f.sm[i], g = f.sm[i + 1], b = f.sm[i + 2];
-      if (g - r > TREE_GR || 0.299 * r + 0.587 * g + 0.114 * b < TREE_DARK) veg++;
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      const i = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) { s1[c] += raw[i + c]; s2 += raw[i + c] * raw[i + c]; }
       n++;
     }
   }
-  return n ? veg / n : 0;
+  if (!n) return true;
+  const m = s1.map(v => v / n);
+  const sd = Math.sqrt(Math.max(0, s2 / (3 * n) - (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) / 3));
+  if (sd > TEX_MAX) return true;
+  const L = 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2];
+  return m[1] - m[0] > WATER_GR && L > WATER_L;
+}
+
+// Convex hull (monotone chain).
+function convexHull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) {
+    while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop();
+    lo.push(q);
+  }
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop();
+    up.push(q);
+  }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
 }
 
 function polygonArea(pts) {
@@ -237,35 +263,33 @@ function polygonArea(pts) {
   return Math.abs(a) / 2;
 }
 
-// How the photo is laid out on screen: CSS background-size: cover, background-position: center.
-function coverTransform(rect, natW, natH) {
-  const s = Math.max(rect.width / natW, rect.height / natH);
-  return {
-    s,
-    ox: rect.left + (rect.width - natW * s) / 2,
-    oy: rect.top + (rect.height - natH * s) / 2
-  };
+// Photo px → client px. `rect` is the whole displayed photo (from overlays.js), so this is just a
+// scale and an offset.
+function photoTransform(rect, natW) {
+  return { s: rect.width / natW, ox: rect.left, oy: rect.top };
 }
 
 /**
  * Detect the field under a click.
  * @param {string} url      background photo URL
- * @param {DOMRect} rect    on-screen rect of the element showing the photo (background-size: cover)
+ * @param {{left:number, top:number, width:number, height:number}} rect
+ *                          on-screen rect of the whole displayed photo (client px)
  * @param {number} clientX  click position (client px)
  * @param {number} clientY
  * @returns {Promise<Array<[number, number]>|null>} outline in client px, or null if no field found
  */
 export async function detectFieldAt(url, rect, clientX, clientY) {
   const f = await prepareAutoBound(url);
-  const { s, ox, oy } = coverTransform(rect, f.natW, f.natH);
-  const k = f.w / f.natW; // natural px → working px
-  const sx = Math.round(((clientX - ox) / s) * k);
-  const sy = Math.round(((clientY - oy) / s) * k);
+  const { s, ox, oy } = photoTransform(rect, f.w);
+  const sx = Math.round((clientX - ox) / s);
+  const sy = Math.round((clientY - oy) / s);
   if (sx < 0 || sy < 0 || sx >= f.w || sy >= f.h) return null;
-  if (isVegetation(f, sx, sy)) return null;
+  if (notField(f, sx, sy)) return null;
 
   const pts = traceField(f, sx, sy);
-  if (polygonArea(pts) < MIN_AREA) return null;
-  if (vegetationShare(f, sx, sy, pts) > MAX_VEG_SHARE) return null; // mostly trees, e.g. a tree row
-  return pts.map(([x, y]) => [ox + (x / k) * s, oy + (y / k) * s]);
+  const area = polygonArea(pts);
+  if (area < MIN_AREA || area > MAX_AREA) return null;
+  const hull = convexHull(pts);
+  if (area / polygonArea(hull) < MIN_SOLIDITY) return null; // ragged: canal, highway lane, village
+  return hull.map(([x, y]) => [ox + x * s, oy + y * s]);
 }

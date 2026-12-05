@@ -3,49 +3,12 @@
 // Because this is shared, coordinate before changing the shape of a plot entry. Adding/adjusting
 // values inside an existing plot is low-risk; renaming keys affects rightSidebar.
 
-export const plots = {
-  1: {
-    stats: 'พื้นที่ : 3.92 ไร่ (อ้อย : 3.89 ไร่) \nภาพถ่ายดาวเทียม : 28 (เมฆปกคลุม : 38%)',
-    histogramData: {
-      labels: ['0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9'],
-      dataset1: [0, 1, 0, 2, 4, 3, 1, 0, 0],
-      dataset2: [0, 0, 1, 3, 2, 4, 2, 0, 0]
-    },
-    lineData: {
-      labels: ['Apr 2025', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec 2025'],
-      values: [0.2, 0.3, 0.45, 0.5, 0.48, 0.55, 0.6, 0.58, 0.5],
-      threshold: 0.35
-    }
-  },
-  2: {
-    stats: 'พื้นที่ : 5.12 ไร่ (อ้อย : 5.00 ไร่) \nภาพถ่ายดาวเทียม : 28 (เมฆปกคลุม : 38%)',
-    doughnutData: {
-      labels: ['อ้อยสด', 'อื่นๆ'],
-      values: [73.4, 26.6]
-    },
-    histogramData: {
-      labels: ['0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9'],
-      dataset1: [1, 2, 1, 3, 2, 1, 0, 0, 0],
-      dataset2: [0, 1, 2, 4, 3, 2, 1, 0, 0]
-    }
-  },
-  3: {
-    stats: 'พื้นที่ : 2.50 ไร่ (อ้อย : 2.40 ไร่) \nภาพถ่ายดาวเทียม : 28 (เมฆปกคลุม : 38%)',
-    histogramData: {
-      labels: ['0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9'],
-      dataset1: [0, 0, 2, 3, 1, 1, 0, 0, 0],
-      dataset2: [0, 0, 1, 2, 4, 3, 0, 0, 0]
-    },
-    lineData: {
-      labels: ['Apr 2025', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec 2025'],
-      values: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.65, 0.6],
-      threshold: 0.35
-    }
-  }
-};
+// There are no preset plots: every plot is drawn by the user and gets its results from
+// makeDrawnPlot() below. `plots` stays exported (empty) because js/data.js re-exports it.
+export const plots = {};
 
-// Fake results for a plot the user drew on the map (plot ids 4, 5, ...). Deterministic per plot id so
-// the same plot always shows the same numbers. Same shape as the preset entries above.
+// Fake results for a plot the user drew on the map (plot ids 1, 2, ...). Deterministic per plot id so
+// the same plot always shows the same numbers. Shape: { stats, histogramData, lineData, doughnutData }.
 export function makeDrawnPlot(id, { areaRai = 3, cloud = 38 } = {}) {
   let seed = (Number(id) * 9301 + 49297) % 233280;
   const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
@@ -65,7 +28,8 @@ export function makeDrawnPlot(id, { areaRai = 3, cloud = 38 } = {}) {
       dataset2: bins(1)
     },
     lineData: {
-      labels: ['Apr 2025', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec 2025'],
+      // Thai short months, Apr to Dec 2569 (2026), inside the default date range.
+      labels: ['เม.ย. 69', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค. 69'],
       values: growth,
       threshold: 0.35
     },
