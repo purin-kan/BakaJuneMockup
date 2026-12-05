@@ -1,3 +1,21 @@
 /* Styles owned by the Map Mode panel.
    Prefer Tailwind utility classes inside js/panels/mapMode.js. Use this file only for custom
    CSS that Tailwind can't express. This file is yours — no other panel-owner should edit it. */
+
+/* Compact (icon-only) toggle, used when the map is too narrow for the full labels. */
+#mapMode-content .mode-icon { display: none; }
+#mapMode-content.mapMode-compact { overflow: visible; position: relative; }
+#mapMode-content.mapMode-compact .mode-row { flex-direction: column; }
+#mapMode-content.mapMode-compact .mode-label { display: none; }
+#mapMode-content.mapMode-compact .mode-icon { display: block; }
+#mapMode-content.mapMode-compact .mode-btn {
+  width: 30px; height: 30px; padding: 0; border-right: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+#mapMode-content.mapMode-compact .mode-btn + .mode-btn { border-top: 1px solid #d1d5db; }
+/* The layer checkbox row pops out to the left of the icon column. */
+#mapMode-content.mapMode-compact #mapMode-layers {
+  position: absolute; top: -1px; right: calc(100% + 4px);
+  background: #fff; border: 1px solid #d1d5db; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+  white-space: nowrap;
+}

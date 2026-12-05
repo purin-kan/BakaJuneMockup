@@ -8,12 +8,12 @@ export function initMapMode() {
   mountPoint.innerHTML = `
     <div class="pointer-events-auto bg-white border border-gray-300 shadow-md overflow-hidden" id="mapMode-content">
       <!-- Mode tabs row -->
-      <div class="flex">
-        <button data-mode="แผนที่" class="mode-btn px-4 py-1.5 text-sm font-bold text-gray-800 border-r border-gray-300 transition-colors">
-          แผนที่
+      <div class="flex mode-row">
+        <button data-mode="แผนที่" title="แผนที่" aria-label="แผนที่" class="mode-btn px-4 py-1.5 text-sm font-bold text-gray-800 border-r border-gray-300 transition-colors">
+          <span class="mode-label">แผนที่</span><svg class="mode-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>
         </button>
-        <button data-mode="ภาพถ่ายดาวเทียม" class="mode-btn px-4 py-1.5 text-sm font-bold text-gray-800 transition-colors">
-          ภาพถ่ายดาวเทียม
+        <button data-mode="ภาพถ่ายดาวเทียม" title="ภาพถ่ายดาวเทียม" aria-label="ภาพถ่ายดาวเทียม" class="mode-btn px-4 py-1.5 text-sm font-bold text-gray-800 transition-colors">
+          <span class="mode-label">ภาพถ่ายดาวเทียม</span><svg class="mode-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 7 4-4 4 4-4 4z"/><path d="m3 17 4-4 4 4-4 4z"/><path d="m9 11 4 4"/><path d="M15 13l2 2M11 9 9 7"/><path d="M16 21a5 5 0 0 0 5-5"/></svg>
         </button>
       </div>
       <!-- Layer + fullscreen row -->
@@ -100,6 +100,34 @@ export function initMapMode() {
       setTimeout(updateUI, 0);
     });
   });
+
+  // Compact mode: when the full toggle would run into the BAKA ID box (narrow map, results
+  // sidebar open), fold it to a 32px icon column in line with the fullscreen/zoom buttons.
+  // Uses target positions (inline left/right), not animated rects, and the BAKA box's nominal
+  // 320px width, so it does not feed back on the BAKA box narrowing itself to fit.
+  const BAKA_W = 320, GAP = 8;
+  let fullW = 0;
+  const fit = () => {
+    const host = mountPoint.offsetParent;
+    if (!host) return;
+    if (!panelContent.classList.contains('mapMode-compact')) fullW = panelContent.offsetWidth;
+    if (!fullW) return;
+    const baka = document.getElementById('panel-bakaId');
+    const bakaLeft = baka ? (parseFloat(baka.style.left) || baka.offsetLeft) : 0;
+    const right = parseFloat(mountPoint.style.right) || 16;
+    const fullLeft = host.clientWidth - right - fullW;
+    const compact = fullLeft - GAP < bakaLeft + BAKA_W;
+    if (compact !== panelContent.classList.contains('mapMode-compact')) {
+      panelContent.classList.toggle('mapMode-compact', compact);
+      layersRow.classList.add('hidden');
+    }
+  };
+  window.addEventListener('resize', fit);
+  const mo = new MutationObserver(fit);
+  mo.observe(mountPoint, { attributes: true, attributeFilter: ['style'] });
+  const bakaMount = document.getElementById('panel-bakaId');
+  if (bakaMount) mo.observe(bakaMount, { attributes: true, attributeFilter: ['style'] });
+  requestAnimationFrame(fit);
 
   // Contract: Listen to state:change 
   // We keep it visible across all states as instructed, 

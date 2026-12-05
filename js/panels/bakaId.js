@@ -31,7 +31,7 @@ export function initBakaId() {
   if (!container) return;
 
   container.innerHTML = `
-    <div class="flex flex-col pointer-events-auto" style="width: 320px;">
+    <div id="bakaId-box" class="flex flex-col pointer-events-auto" style="width: 320px;">
     <div class="bg-white shadow-md overflow-hidden border border-gray-200">
       <!-- Header -->
       <div class="px-2 py-1.5 bg-white border-b border-gray-200 flex justify-between items-center">
@@ -151,6 +151,26 @@ export function initBakaId() {
   bus.on('state:change', ({ state }) => {
     container.classList.toggle('hidden', state === AppState.PROCESSING);
   });
+
+  // Narrow maps (e.g. 1024px with the results sidebar open): shrink from 320px, down to 260px,
+  // so the box keeps clear of the map-mode toggle. Reads target positions (inline left/right),
+  // not mid-animation rects.
+  const box = container.querySelector('#bakaId-box');
+  const mode = document.getElementById('panel-mapMode');
+  const fitWidth = () => {
+    const host = container.offsetParent;
+    if (!host || !mode) return;
+    const left = parseFloat(container.style.left) || container.offsetLeft;
+    const modeLeft = host.clientWidth - (parseFloat(mode.style.right) || 16) - mode.offsetWidth;
+    const w = Math.max(260, Math.min(320, modeLeft - 8 - left));
+    box.style.width = `${w}px`;
+  };
+  window.addEventListener('resize', fitWidth);
+  const mo = new MutationObserver(fitWidth);
+  mo.observe(container, { attributes: true, attributeFilter: ['style'] });
+  if (mode) mo.observe(mode, { attributes: true, attributeFilter: ['style'] });
+  if (mode && window.ResizeObserver) new ResizeObserver(fitWidth).observe(mode);
+  requestAnimationFrame(fitWidth);
 }
 
 function renderHistory(containerEl, runSearch) {
