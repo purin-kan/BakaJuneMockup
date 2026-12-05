@@ -227,8 +227,9 @@ class MapOverlays {
     this.setView(s, px - nx * s, py - ny * s);
   }
 
-  // Map area not covered by the side panels, in px from the map's top-left: { left, right, top, bottom }.
-  freeArea() {
+  // Map area not covered by the side panels (and, unless legend is false, the legend), in px from the
+  // map's top-left: { left, right, top, bottom }.
+  freeArea({ legend = true } = {}) {
     const m = this.map.getBoundingClientRect();
     const area = { left: 0, right: m.width, top: 0, bottom: m.height };
     const visible = (node) => node && !node.classList.contains('hidden') && node.getClientRects().length;
@@ -237,7 +238,21 @@ class MapOverlays {
     if (visible(left)) area.left = Math.max(0, Math.min(m.width, left.getBoundingClientRect().right - m.left));
     if (visible(right)) area.right = Math.max(area.left, Math.min(m.width, right.getBoundingClientRect().left - m.left));
     if (area.right - area.left < 120) { area.left = 0; area.right = m.width; }   // panels cover it all
+    // The legend sits in the bottom-left corner: keep to its right (the space above it is taken by
+    // the top-row panels), unless that leaves too narrow a strip.
+    const L = legend && this.legendRect();
+    if (L && L.top < area.bottom && L.right > area.left && L.left < area.right && area.right - L.right >= 120) {
+      area.left = L.right;
+    }
     return area;
+  }
+
+  // The visible legend's rect in px from the map's top-left, or null.
+  legendRect() {
+    const legend = document.getElementById('panel-legend');
+    if (!legend || legend.classList.contains('hidden') || !legend.getClientRects().length) return null;
+    const m = this.map.getBoundingClientRect(), r = legend.getBoundingClientRect();
+    return { left: r.left - m.left, right: r.right - m.left, top: r.top - m.top, bottom: r.bottom - m.top };
   }
 
   // Natural-px bounding box of the given plot numbers' outlines, or null.
@@ -262,7 +277,7 @@ class MapOverlays {
     const box = this.plotsBox(ids);
     if (!box) return false;
     const a = this.freeArea();
-    const pad = 60;
+    const pad = Math.max(10, Math.min(60, (a.right - a.left) / 10, (a.bottom - a.top) / 10));   // less on a narrow strip
     const bw = Math.max(1, box.maxX - box.minX), bh = Math.max(1, box.maxY - box.minY);
     const fit = Math.min((a.right - a.left - 2 * pad) / bw, (a.bottom - a.top - 2 * pad) / bh);
     const scale = keepScale ? Math.min(this.view.scale, fit) : fit;
@@ -273,14 +288,15 @@ class MapOverlays {
     return true;
   }
 
-  // True if any part of a plot's outline is outside the free map area on screen.
+  // True if any part of a plot's outline is outside the free map area on screen or under the legend.
   plotsHidden(ids) {
     const box = this.plotsBox(ids);
     if (!box) return false;
-    const a = this.freeArea();
+    const a = this.freeArea({ legend: false }), L = this.legendRect();
     const { scale, tx, ty } = this.view;
-    return tx + box.minX * scale < a.left || tx + box.maxX * scale > a.right ||
-      ty + box.minY * scale < a.top || ty + box.maxY * scale > a.bottom;
+    const r = { left: tx + box.minX * scale, right: tx + box.maxX * scale, top: ty + box.minY * scale, bottom: ty + box.maxY * scale };
+    const underLegend = L && r.left < L.right && r.right > L.left && r.top < L.bottom && r.bottom > L.top;
+    return r.left < a.left || r.right > a.right || r.top < a.top || r.bottom > a.bottom || !!underLegend;
   }
 
   // Keep the natural point at the map centre in the centre when the map changes size.
