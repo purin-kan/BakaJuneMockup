@@ -9,8 +9,10 @@ export const plots = {};
 
 // Fake results for a plot the user drew on the map (plot ids 1, 2, ...). Deterministic per plot id so
 // the same plot always shows the same numbers. Shape: { stats, histogramData, lineData, doughnutData }.
-export function makeDrawnPlot(id, { areaRai = 3, cloud = 38 } = {}) {
-  let seed = (Number(id) * 9301 + 49297) % 233280;
+// `variant` (optional, default 0) varies the numbers for another analysis function on the same plot, so
+// two result cards of one plot do not look identical. Variant 0 keeps the original numbers.
+export function makeDrawnPlot(id, { areaRai = 3, cloud = 38, variant = 0 } = {}) {
+  let seed = (Number(id) * 9301 + 49297 + Number(variant) * 7919) % 233280;
   const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
   const peak = 3 + Math.floor(rnd() * 3); // histogram peak bin 3..5 (0.4..0.6)
   const bins = (shift) => Array.from({ length: 9 }, (_, i) =>

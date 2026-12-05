@@ -36,9 +36,36 @@ export const store = {
   drawnShapes: 0,      // count of user-drawn/auto-drawn shapes currently on the map
   drawnPlots: {},      // plotId -> { auto, areaRai } for every drawn shape; drawn plots are real
                        // plots: they appear in selectedPlots, the sidebar checkboxes and the results
-  processedPlots: {}   // plotId -> function key it was last processed with. Results accumulate
-                       // across runs (UX report 1a); ยกเลิก in the processed state clears them.
+  results: [],         // results bank, newest first: { rid, plotId, fn, cloud, dateRange:{start,end}, run }.
+                       // Results accumulate across runs (UX report 1a): a rerun of the same plot with
+                       // another function adds a card; the same plot+function+dates+cloud refreshes
+                       // its entry and moves it to the top. ยกเลิก in the processed state clears them.
+  processedPlots: {},  // DERIVED from results (do not write elsewhere): plotId -> function key of that
+                       // plot's newest result. Read by map/overlays (heat raster).
+  plotNames: {}        // plotId -> user-given display name (plot:rename). Missing = default "แปลง N".
 };
+
+let nextRid = 1;
+let runNo = 0;   // stamped on each entry a run adds or refreshes (entry.run), so rightSidebar rebuilds refreshed cards
+
+// Display name of a plot: the user's name (plot:rename) or the default "แปลง N". The map label keeps
+// showing the plot number. Names are user text: escape them before inserting into HTML.
+export function plotName(id) {
+  const n = store.plotNames[id];
+  return n ? n : `แปลง ${id}`;
+}
+
+function recomputeProcessed() {
+  const map = {};
+  store.results.forEach(r => { if (!(r.plotId in map)) map[r.plotId] = r.fn; });
+  store.processedPlots = map;
+}
+
+// With no results left there is nothing to show in the processed state: go back to home (the
+// results sidebar hides; plots stay on the map).
+function leaveEmptyProcessed() {
+  if (!store.results.length && store.currentState === AppState.PROCESSED) setState(AppState.HOME);
+}
 
 // ---------------------------------------------------------------------------
 // Event contract additions (UX report features):
@@ -53,8 +80,14 @@ export const store = {
 //   draw:removed  { shapeId, plotId }  emitted by map/overlays when a shape is deleted; the store
 //                 drops the plot from drawnPlots and selectedPlots.
 //   cloud:manual  { value }           user typed their own cloud-cover value (overrides auto).
-//   process:complete adds every selected plot to store.processedPlots (results accumulate).
+//   process:complete adds a result entry per selected plot to store.results (the results bank, newest
+//                 first); an entry with the same plot, function, dates and cloud is refreshed and moved
+//                 to the top instead. store.processedPlots is recomputed from it.
 //   process:cancel   while processing → back to the previous screen; while processed → clear results.
+//   result:remove { rid }             the ✕ on a result card: drops that bank entry only. When the last
+//                 entry goes while processed, the state returns to home.
+//   plot:rename   { id, name }        rename a plot (leftSidebar); an empty name resets to "แปลง N".
+//                 Use plotName(id) for the display name. Deleting a plot drops its name.
 //   map:focusPlots { ids }            pan/zoom the map so these plot numbers fill the map area left
 //                 free by the sidebars (leftSidebar's กลับไปที่แปลง; handled by map/overlays).
 //   func:select   { key, group, desc } selecting a function only shows its description; it does NOT
@@ -75,20 +108,43 @@ bus.on('process:start', () => {
 bus.on('process:cancel', () => {
   // Cancelling a run in progress returns to whatever was on screen before it; ยกเลิก while results
   // are shown clears all accumulated results.
-  if (store.currentState === AppState.PROCESSING && Object.keys(store.processedPlots).length) {
+  if (store.currentState === AppState.PROCESSING && store.results.length) {
     setState(AppState.PROCESSED);
     return;
   }
-  store.processedPlots = {};
+  store.results = [];
+  recomputeProcessed();
   setState(AppState.HOME);
 });
 
 bus.on('process:complete', () => {
-  const fn = store.activeFunction && store.activeFunction.key;
-  Object.keys(store.selectedPlots).forEach(id => {
-    if (store.selectedPlots[id]) store.processedPlots[id] = fn || '';
+  const fn = (store.activeFunction && store.activeFunction.key) || '';
+  const cloud = store.cloudCover;
+  const dateRange = { start: store.dateRange.start, end: store.dateRange.end };
+  const run = ++runNo;
+  // Highest id first, each put on top, so the run's plots end up in ascending order at the top.
+  const ids = Object.keys(store.selectedPlots).filter(id => store.selectedPlots[id])
+    .map(Number).sort((a, b) => b - a);
+  ids.forEach(plotId => {
+    const i = store.results.findIndex(r => r.plotId === plotId && r.fn === fn && r.cloud === cloud &&
+      r.dateRange.start === dateRange.start && r.dateRange.end === dateRange.end);
+    const rid = i >= 0 ? store.results.splice(i, 1)[0].rid : nextRid++;
+    store.results.unshift({ rid, plotId, fn, cloud, dateRange: { ...dateRange }, run });
   });
+  recomputeProcessed();
   setState(AppState.PROCESSED);
+});
+
+bus.on('result:remove', ({ rid }) => {
+  store.results = store.results.filter(r => r.rid !== Number(rid));
+  recomputeProcessed();
+  leaveEmptyProcessed();
+});
+
+bus.on('plot:rename', ({ id, name }) => {
+  const n = String(name ?? '').trim().slice(0, 40);
+  if (n) store.plotNames[id] = n;
+  else delete store.plotNames[id];
 });
 
 // Update store based on events
@@ -136,7 +192,10 @@ bus.on('draw:removed', ({ plotId }) => {
   if (plotId !== undefined && plotId !== null) {
     delete store.drawnPlots[plotId];
     delete store.selectedPlots[plotId];
-    delete store.processedPlots[plotId];
+    delete store.plotNames[plotId];
+    store.results = store.results.filter(r => r.plotId !== Number(plotId));
+    recomputeProcessed();
+    leaveEmptyProcessed();
   }
 });
 

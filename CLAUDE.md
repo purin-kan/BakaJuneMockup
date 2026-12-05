@@ -55,7 +55,8 @@ else is decoupled panel modules that never talk to each other directly.
   event to `state.js` rather than reaching into another module.
 - Key events: `state:change`, `plot:toggle`, `tool:select`, `func:select`, `date:change`,
   `cloud:auto`, `process:start|cancel|complete`, `mapmode:change`, `maplayer:toggle`, `search:submit`,
-  `toast`, `chart:expand`, `map:focusPlots`.
+  `toast`, `chart:expand`, `map:focusPlots`, `result:remove` (✕ on a result card), `plot:rename`
+  (rename from the left list; read names with `plotName(id)` from `state.js` and escape them in HTML).
 
 ### One initialization pattern (standardized)
 
@@ -72,9 +73,13 @@ only in `processed`). There are no preset plots: every plot is drawn by the user
 (`FAKE_DATA.plots`/`polygons` are empty; results come from `makeDrawnPlot`). Map plots are always
 shown and numbered: selected plots are solid green,
 unselected ones dashed, and plots with results show the heatmap once processed (clicking a plot with
-no tool active toggles it). Results accumulate across runs in `store.processedPlots`; the result cards
-follow it, not the current checkboxes. ยกเลิก during processing returns to the previous screen, and in
-`processed` it clears all results. Avoid setting inline `display` on panels
+no tool active toggles it). Results accumulate across runs in a bank, `store.results` (newest first,
+one entry per plot + function + dates + cloud cover; a matching rerun refreshes its entry and moves it
+to the top). The result cards follow it, not the current checkboxes, and each card has a ✕
+(`result:remove`); closing the last card returns to `home`. `store.processedPlots` (plotId -> function
+of that plot's newest result) is derived from the bank in `state.js` for the map heatmap. Plots can be
+renamed (`store.plotNames`); the map label keeps the number. ยกเลิก during processing returns to the
+previous screen, and in `processed` it clears all results. Avoid setting inline `display` on panels
 except in the dev toolbar's "All Hide" (which intentionally overrides, then restores `display:''`).
 
 ## Styling

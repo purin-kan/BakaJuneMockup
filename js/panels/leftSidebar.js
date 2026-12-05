@@ -1,5 +1,5 @@
 import { FAKE_DATA } from '../data.js';
-import { bus, store, AppState } from '../state.js';
+import { bus, store, AppState, plotName } from '../state.js';
 
 // ---------------------------------------------------------------------------
 // Helpers (pure, no DOM)
@@ -11,6 +11,9 @@ const MODE_TOOLS = ['วาด', 'วาดอัตโนมัติ', 'ขย
 const UNDO_TOOL = 'ย้อนจุด';
 
 const pad2 = n => String(n).padStart(2, '0');
+
+// Plot names are user text: escape before inserting into HTML.
+const escapeHtml = str => String(str ?? '').replace(/[<>&"']/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 // Local-time YYYY-MM-DD (avoids the UTC shift of toISOString()).
 function formatDate(d) {
@@ -431,7 +434,13 @@ export function initLeftSidebar() {
   // -------------------------------------------------------------------------
   // The list is re-rendered whenever a plot is drawn or deleted on the map. Drawn plots are tagged
   // วาดเอง / วาดอัตโนมัติ and are selected by default (state.js selects them on draw:complete).
+  // Each row shows the plot's display name (plot:rename) with a ✎ button to rename it in place;
+  // double-clicking the name also starts editing.
   function renderPlotList() {
+    // An open rename would be thrown away by the rebuild (a removed input gets no blur): save it
+    // first, unless its plot was just deleted.
+    const openInput = plotList.querySelector('.plot-rename-input');
+    if (openInput && openInput._finish) openInput._finish(allPlotIds().includes(openInput._plotId));
     const ids = allPlotIds();
     if (!ids.length) {
       plotList.innerHTML = `<div id="plot-list-empty" class="text-[11px] text-gray-500 leading-snug px-1 py-1">ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน</div>`;
@@ -441,13 +450,17 @@ export function initLeftSidebar() {
     plotList.innerHTML = ids.map(id => {
       const drawn = store.drawnPlots && store.drawnPlots[id];
       const tag = drawn
-        ? `<span class="ml-auto text-[10px] px-1.5 rounded ${drawn.auto ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-green-50 text-green-700 border border-green-200'}">${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'}</span>`
+        ? `<span class="shrink-0 text-[10px] px-1.5 rounded ${drawn.auto ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-green-50 text-green-700 border border-green-200'}">${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'}</span>`
         : '';
+      const name = escapeHtml(plotName(id));
       return `
-        <label class="flex items-center gap-2 text-xs cursor-pointer bg-white border border-gray-200 rounded px-2 py-1 mb-1">
-          <input type="checkbox" class="plot-check" value="${id}" ${store.selectedPlots[id] ? 'checked' : ''} />
-          <span>แปลง ${id}</span>${tag}
-        </label>`;
+        <div class="plot-row flex items-center gap-1.5 text-xs bg-white border border-gray-200 rounded px-2 py-1 mb-1" data-plot-row="${id}">
+          <div class="plot-row-label flex items-center gap-2 min-w-0 flex-1">
+            <input type="checkbox" class="plot-check shrink-0 cursor-pointer" value="${id}" ${store.selectedPlots[id] ? 'checked' : ''} aria-label="${name}" />
+            <span class="plot-name truncate cursor-pointer select-none" data-id="${id}" title="${name}">${name}</span>
+          </div>${tag}
+          <button type="button" class="plot-rename-btn shrink-0 text-gray-400 hover:text-gray-700 leading-none px-0.5" data-id="${id}" title="เปลี่ยนชื่อแปลง" aria-label="เปลี่ยนชื่อแปลง">✎</button>
+        </div>`;
     }).join('');
     syncCheckAll();
   }
@@ -478,6 +491,107 @@ export function initLeftSidebar() {
     bus.emit('plot:toggle', { id: parseInt(chk.value, 10), on: chk.checked });
   });
 
+  // Rename in place: an input replaces the name. Enter or blur saves, Esc cancels; an empty name
+  // resets to "แปลง N" (state.js). Events from the input stop here so they do not toggle the plot
+  // checkbox, reach other row actions or trigger global key shortcuts (map draft Enter/Esc, dialog Esc).
+  function startRename(id) {
+    const row = plotList.querySelector(`[data-plot-row="${id}"]`);
+    if (!row || row.querySelector('.plot-rename-input')) return;
+    const label = row.querySelector('.plot-row-label');
+    const nameEl = row.querySelector('.plot-name');
+    const editBtn = row.querySelector('.plot-rename-btn');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 40;
+    input.value = plotName(id);
+    // Height matches the name line (16px) plus its 1px borders, so the row keeps its height.
+    input.className = 'plot-rename-input flex-1 min-w-0 h-[18px] text-xs leading-4 border border-[#2d7a3a] rounded px-1 py-0 focus:outline-none focus:ring-1 focus:ring-green-500';
+    input.setAttribute('aria-label', 'ชื่อแปลง');
+    nameEl.classList.add('hidden');
+    label.classList.remove('flex-1');
+    if (editBtn) editBtn.classList.add('hidden');
+    label.after(input);
+
+    // Ending the edit restores this row in place (no list rebuild): a rebuild between mousedown and
+    // mouseup would swallow the click that blurred the input (on a checkbox or another ✎).
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      input.remove();
+      nameEl.classList.remove('hidden');
+      label.classList.add('flex-1');
+      if (editBtn) editBtn.classList.remove('hidden');
+      if (save) {
+        const v = input.value.trim();
+        bus.emit('plot:rename', { id, name: v === `แปลง ${id}` ? '' : v });
+      }
+    };
+    input._finish = finish;
+    input._plotId = id;
+    ['click', 'mousedown', 'pointerdown', 'mouseup', 'pointerup', 'dblclick', 'keyup', 'keypress', 'input', 'change'].forEach(type =>
+      input.addEventListener(type, e => e.stopPropagation()));
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.focus();
+    input.select();
+  }
+
+  plotList.addEventListener('click', (e) => {
+    const btn = e.target.closest('.plot-rename-btn');
+    if (!btn) return;
+    e.preventDefault();
+    startRename(Number(btn.dataset.id));
+  });
+  // A single click on the name toggles the checkbox, after a short wait so that a double-click
+  // (rename) does not toggle it at all.
+  // A slow double-click can arrive after that toggle: it is then undone, so a double-click never
+  // changes the selection.
+  let nameClickTimer = null;
+  let nameToggled = null;   // { id, at } of the last delayed toggle
+  plotList.addEventListener('click', (e) => {
+    const nameEl = e.target.closest('.plot-name');
+    if (!nameEl) return;
+    clearTimeout(nameClickTimer);
+    nameClickTimer = null;
+    if (e.detail > 1) return;
+    const id = nameEl.dataset.id;
+    nameClickTimer = setTimeout(() => {
+      nameClickTimer = null;
+      const chk = plotChecks().find(c => c.value === id);
+      if (chk && !chk.disabled) { chk.click(); nameToggled = { id, at: performance.now() }; }
+    }, 250);
+  });
+  plotList.addEventListener('dblclick', (e) => {
+    const nameEl = e.target.closest('.plot-name');
+    if (!nameEl) return;
+    e.preventDefault();
+    clearTimeout(nameClickTimer);
+    nameClickTimer = null;
+    const id = nameEl.dataset.id;
+    if (nameToggled && nameToggled.id === id && performance.now() - nameToggled.at < 1000) {
+      const chk = plotChecks().find(c => c.value === id);
+      if (chk && !chk.disabled) chk.click();
+    }
+    nameToggled = null;
+    startRename(Number(id));
+  });
+
+  // Update only the renamed row's name (the edit itself has already restored the row).
+  bus.on('plot:rename', ({ id }) => {
+    const nameEl = plotList.querySelector(`.plot-name[data-id="${Number(id)}"]`);
+    if (!nameEl) return;
+    const name = plotName(id);
+    nameEl.textContent = name;
+    nameEl.title = name;
+    const chk = plotChecks().find(c => Number(c.value) === Number(id));
+    if (chk) chk.setAttribute('aria-label', name);
+  });
+
   // Sync checkboxes + start button with plot:toggle from any source.
   bus.on('plot:toggle', ({ id, on }) => {
     const chk = plotChecks().find(c => parseInt(c.value, 10) === Number(id));
@@ -490,7 +604,7 @@ export function initLeftSidebar() {
     renderPlotList();
     updateStartButton();
     if (plotId !== undefined) {
-      bus.emit('toast', { message: `เพิ่มแปลง ${plotId} ในรายการเลือกแปลงแล้ว`, ms: 2500 });
+      bus.emit('toast', { message: `เพิ่ม${plotName(plotId)} ในรายการเลือกแปลงแล้ว`, ms: 2500 });
     }
   });
   bus.on('draw:removed', () => {

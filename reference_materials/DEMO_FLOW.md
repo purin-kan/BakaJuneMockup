@@ -1,11 +1,12 @@
 # Demo flow: a mill field officer outlines a farmer's fields
 
-A 3 to 4 minute walkthrough that shows the new features. Each step notes what the previous version
+A 4 to 5 minute walkthrough that shows the new features. Each step notes what the previous version
 (commit `d586866`) could not do.
 
 Scenario: a farmer brings three fields to a field officer. The app starts with no plots on file, so
-the officer finds the fields on the map, outlines them (by hand and with auto-draw), checks their
-BAKA Index, then runs a follow-up analysis on another plot without losing the first results.
+the officer finds the fields on the map, outlines them (by hand and with auto-draw), names one after
+the farmer, checks their BAKA Index, then runs follow-up analyses without losing the first results:
+the results panel is a bank of cards that are closed one by one.
 
 | # | Action | What to point out | Previous version |
 |---|--------|-------------------|------------------|
@@ -19,15 +20,19 @@ BAKA Index, then runs a follow-up analysis on another plot without losing the fi
 | 8 | Still in อัตโนมัติ, click the canal | Refused with a hint, no plot is created | No such check |
 | 9 | Click ✍ วาด, place three corners, then click ✍ วาด again to leave the tool | An unfinished outline with 3+ corners is closed into แปลง 4, not lost | |
 | 10 | With no tool active, click แปลง 3 on the map; untick แปลง 4 in the list | แปลง 3 turns dashed (ไม่ได้เลือก) and its checkbox clears | No selection on the map |
-| 11 | Type 15 in เมฆปกคลุม | Badge changes from อัตโนมัติ to กำหนดเอง; ค่ามาตรฐาน resets it | Cloud cover could not be typed |
-| 12 | Choose บาก้าอินเด็กซ์ | Its description appears under "คำอธิบายบาก้าอินเด็กซ์" | |
-| 13 | Press ▶ เริ่มประมวลผล | Spinner and progress bar; the sidebar is locked | No spinner |
-| 14 | Results | Cards for แปลง 1 and 2, each naming its function (บาก้าอินเด็กซ์), with Thai chart titles (เปรียบเทียบฮิสโตแกรมบาก้าอินเด็กซ์, บาก้าอินเด็กซ์: การเจริญเติบโตของอ้อย, เปรียบเทียบสัดส่วนตามบาก้าอินเด็กซ์); heatmap on those plots; the legend switches to the BAKA scale; pan the map and the heatmaps stay on their fields | Only the fixed sample plots had results; chart titles were in English |
-| 15 | Untick 1 and 2; tick 3; choose ติดตามผล; press ▶ เริ่มประมวลผล | A card for แปลง 3 is added; 1 and 2 keep their results; each card names its function | A rerun asked to clear and replaced all results |
-| 16 | On แปลง 2 press CSV; on แปลง 1 press PNG; press export-all | Downloads `baka_plot2_histogram.csv`, `baka_plot1_histogram.png` (Thai title in the image) and `baka_plots_1-2-3_all.csv` | No exports |
-| 17 | Press the expand icon on a chart | Full-screen chart titled "แปลง N : <Thai chart name>" | |
-| 18 | Press ยกเลิก in the system tools row | Results clear and the start screen returns; the drawn plots stay on the map and in the list | |
-| 19 | Choose ✕ ลบแปลง and click each plot | The list returns to "ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน" and ▶ เริ่มประมวลผล is disabled again | |
+| 11 | In 2.เลือกแปลง press ✎ next to แปลง 1, type `ไร่นายสมชาย`, press Enter | The row shows the new name and stays ticked; the map label still shows the number 1 | Plots could not be renamed |
+| 12 | Type 15 in เมฆปกคลุม | Badge changes from อัตโนมัติ to กำหนดเอง; ค่ามาตรฐาน resets it | Cloud cover could not be typed |
+| 13 | Choose บาก้าอินเด็กซ์ | Its description appears under "คำอธิบายบาก้าอินเด็กซ์" | |
+| 14 | Press ▶ เริ่มประมวลผล | Spinner and progress bar; the sidebar is locked | No spinner |
+| 15 | Results | Cards for ไร่นายสมชาย and แปลง 2, each naming its function (บาก้าอินเด็กซ์), with Thai chart titles (เปรียบเทียบฮิสโตแกรมบาก้าอินเด็กซ์, บาก้าอินเด็กซ์: การเจริญเติบโตของอ้อย, เปรียบเทียบสัดส่วนตามบาก้าอินเด็กซ์); heatmap on those plots; the legend switches to the BAKA scale; pan the map and the heatmaps stay on their fields | Only the fixed sample plots had results; chart titles were in English |
+| 16 | Untick 1 and 2; tick 3; choose ติดตามผล; press ▶ เริ่มประมวลผล | A card for แปลง 3 is added at the top; 1 and 2 keep their results; each card names its function | A rerun asked to clear and replaced all results |
+| 17 | Untick 3; tick ไร่นายสมชาย only; press ▶ เริ่มประมวลผล (ติดตามผล still chosen) | A second card for ไร่นายสมชาย (ติดตามผล) appears at the top and its บาก้าอินเด็กซ์ card stays below; the map shows the newest result. Running the same plot, function, dates and cloud cover again refreshes that card instead of adding one | A plot had one card, replaced by each rerun |
+| 18 | Double-click ไร่นายสมชาย in the list, change it to `ไร่สมชาย`, press Enter | Both of its cards change title at once; Esc while editing cancels, and an empty name returns to "แปลง 1" | |
+| 19 | On แปลง 2 press CSV; on ไร่สมชาย's ติดตามผล card press PNG; press export-all | Downloads `baka_plot2_histogram.csv`, `baka_plot1_r4_histogram.png` (a plot with more than one card gets its card number `r4` in the name; the image title names ไร่สมชาย and ติดตามผล) and `baka_plots_1-2-3_all.csv` (one row group per card, with the plot name and function) | No exports |
+| 20 | Press the expand icon on a chart of ไร่สมชาย | Full-screen chart titled "ไร่สมชาย : <Thai chart name> (<function>)" | |
+| 21 | Press ✕ on แปลง 2's card | Only that card closes; the other cards stay; แปลง 2 stays on the map (its heatmap goes) and its tick does not change. Closing the last card returns to the start screen | Results could only be cleared all at once |
+| 22 | Press ยกเลิก in the system tools row | All remaining cards clear at once (unlike ✕, which closes one) and the start screen returns; the drawn plots stay on the map and in the list | |
+| 23 | Choose ✕ ลบแปลง and click each plot | The list returns to "ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน" and ▶ เริ่มประมวลผล is disabled again | |
 
 ## Test run of the previous version (2026-12-05, real clicks in the built-in browser)
 

@@ -563,6 +563,8 @@ class MapOverlays {
     // has no visual effect in this mockup.
     bus.on('plot:toggle', () => this.stylePlots());
     bus.on('draw:removed', () => this.stylePlots());
+    // Closing a result card (results bank) can leave a plot with no result: drop its heat raster.
+    bus.on('result:remove', () => this.stylePlots());
 
     bus.on('map:focusPlots', ({ ids }) => this.focusPlots(ids || []));
 
@@ -656,8 +658,12 @@ class MapOverlays {
 
   setupDrawing() {
     this.svg.addEventListener('click', (e) => {
-      // The press was a pan, not a click.
-      if (this.suppressClick) { this.suppressClick = false; return; }
+      // The press was a pan, not a click. Remember whether each click of a possible double-click
+      // was a pan's release: the dblclick listener ignores a pair that includes one.
+      const wasPan = this.suppressClick;
+      if (e.detail <= 1) this.pairStartPan = wasPan;
+      this.lastClickPan = wasPan;
+      if (wasPan) { this.suppressClick = false; return; }
       // The 2nd click of a double-click is handled by the dblclick listener (draw: close polygon;
       // auto: avoid placing two shapes).
       if (e.detail > 1 && (this.mode === TOOL_DRAW || this.mode === TOOL_AUTO)) return;
@@ -684,7 +690,7 @@ class MapOverlays {
     this.svg.addEventListener('dblclick', (e) => {
       if (this.mode !== TOOL_DRAW) return;
       e.preventDefault();
-      if (this.lastPanEnd && performance.now() - this.lastPanEnd < 500) return;   // a pan, not a dblclick
+      if (this.pairStartPan || this.lastClickPan) return;   // one of the two clicks ended a pan
       this.finishDraft();
     });
 

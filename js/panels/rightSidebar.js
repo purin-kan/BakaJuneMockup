@@ -1,5 +1,5 @@
 import { FAKE_DATA } from '../data.js';
-import { bus, store, AppState } from '../state.js';
+import { bus, store, AppState, plotName } from '../state.js';
 
 export function initRightSidebar() {
   const container = document.getElementById('panel-rightSidebar');
@@ -11,7 +11,7 @@ export function initRightSidebar() {
   // Initialize charts after canvas elements are in DOM
   initCharts(container);
   
-  // Setup interactive behaviors (collapse & expand chart)
+  // Setup interactive behaviors (collapse, close, export & expand chart)
   setupInteractions(container);
 
   const mapMode = document.getElementById('panel-mapMode');
@@ -32,7 +32,7 @@ export function initRightSidebar() {
   bus.on('state:change', ({ state }) => {
     if (state === AppState.PROCESSED) {
       container.classList.remove('hidden');
-      updatePlotVisibility(container);
+      syncCards(container);
       shiftRight(true);
     } else {
       container.classList.add('hidden');
@@ -40,48 +40,31 @@ export function initRightSidebar() {
     }
   });
 
-  // Each run stamps the cloud-cover limit it used (auto or typed) into the cards it produced, so
-  // a plot drawn before the user changed the value still reports the value it was processed with.
+  // Results bank: one card per entry of store.results (newest first). state.js has already added or
+  // refreshed this run's entries (and switched to processed) before this listener runs. The run's
+  // cards are at the top, so scroll the panel back to the top to show them.
   bus.on('process:complete', () => {
-    const cloud = store.cloudCover;
-    if (cloud === undefined || cloud === null || cloud === '') return;
-    Object.keys(store.selectedPlots).filter(id => store.selectedPlots[id]).forEach(id => {
-      const stats = container.querySelector(`#plot-body-${id} > p`);
-      if (stats) stats.textContent = stats.textContent.replace(/เมฆปกคลุม : [\d.]+%/, `เมฆปกคลุม : ${cloud}%`);
-    });
+    syncCards(container);
+    const scroller = container.querySelector('#rs-scroll');
+    if (scroller) scroller.scrollTop = 0;
   });
 
-  // Cards follow store.processedPlots (results accumulate across runs, UX report 1a), not the
-  // current checkbox selection, so ticking a new plot does not hide results already computed.
+  bus.on('result:remove', () => syncCards(container));
+  bus.on('draw:removed', () => syncCards(container));
+  bus.on('process:cancel', () => syncCards(container));
 
-  // Drawn plots (map/overlays → state.js) get their own result card, built from generated fake data.
-  bus.on('draw:complete', ({ plotId }) => {
-    if (plotId === undefined || plotId === null) return;
-    const drawn = store.drawnPlots[plotId] || {};
-    drawnPlotData[plotId] = FAKE_DATA.makeDrawnPlot(plotId, {
-      areaRai: drawn.areaRai,
-      cloud: store.cloudCover || 38
+  // Renaming a plot (leftSidebar) updates the titles of its cards live.
+  bus.on('plot:rename', ({ id }) => {
+    container.querySelectorAll(`[data-result-card][data-plot-id="${Number(id)}"] .rs-card-name`).forEach(el => {
+      el.textContent = plotName(id);
+      el.title = plotName(id);
     });
-    const exportSection = container.querySelector('#rs-export-section');
-    exportSection.insertAdjacentHTML('beforebegin', cardHtml(plotId));
-    initChartsFor(plotId);
-    if (store.currentState === AppState.PROCESSED) updatePlotVisibility(container);
-  });
-
-  bus.on('draw:removed', ({ plotId }) => {
-    const card = container.querySelector(`#plot-card-${plotId}`);
-    if (!card) return;
-    if (window.Chart) {
-      card.querySelectorAll('canvas').forEach(c => { const ch = Chart.getChart(c); if (ch) ch.destroy(); });
-    }
-    card.remove();
-    delete drawnPlotData[plotId];
   });
 
   // Initial visibility check in case state is already PROCESSED
   if (store.currentState === AppState.PROCESSED) {
     container.classList.remove('hidden');
-    updatePlotVisibility(container);
+    syncCards(container);
   } else {
     container.classList.add('hidden');
   }
@@ -103,117 +86,142 @@ const cardTitle = (type) => CHART_TITLES[type].replace('บาก้าอิน
 // system font must follow it, or canvas text can render as boxes.
 const CHART_FONT = "'Inter', 'Leelawadee UI', 'Tahoma', sans-serif";
 
-// Fake results for plots drawn on the map, keyed by plot id. There are no preset plots: every card
-// is built on draw:complete from FAKE_DATA.makeDrawnPlot().
-const drawnPlotData = {};
-const plotData = (id) => drawnPlotData[id];
-
-// Every plot that currently has a result card, in card order.
-function cardPlotIds() {
-  return Array.from(document.querySelectorAll('#panel-rightSidebar [data-plot-card]')).map(el => el.dataset.plotCard);
+// User text (plot names) and other strings inserted into HTML are escaped.
+function escapeHtml(str) {
+  return String(str ?? '').replace(/[<>&"']/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
 
-function updatePlotVisibility(container) {
-  container.querySelectorAll('[data-plot-card]').forEach(card => {
-    const id = card.dataset.plotCard;
-    const has = id in store.processedPlots;
-    card.classList.toggle('hidden', !has);
-    const fn = card.querySelector('.rs-card-func');
-    if (fn) fn.textContent = has && store.processedPlots[id] ? store.processedPlots[id] : '';
+// Fake results per bank entry, keyed by rid, built from FAKE_DATA.makeDrawnPlot() when the card is
+// created (and rebuilt when a rerun refreshes the entry). Another function on the same plot gets a
+// different variant so its charts differ.
+const resultData = {};
+const entryOf = (rid) => store.results.find(r => r.rid === Number(rid));
+const dataOf = (rid) => resultData[rid];
+
+function fnVariant(fn) {
+  if (!fn || fn === 'บาก้าอินเด็กซ์') return 0;
+  let h = 0;
+  for (const ch of String(fn)) h = (h * 31 + ch.codePointAt(0)) % 1000;
+  return h + 1;
+}
+
+// "แปลง 1" or the user's name, plus the function: used in the dialog, exports and toasts.
+function resultLabel(entry) {
+  return entry.fn ? `${plotName(entry.plotId)} (${entry.fn})` : plotName(entry.plotId);
+}
+
+// Reconciles the cards with store.results: adds missing cards, removes closed ones (destroying their
+// charts) and puts the rest in bank order (newest first), above the export section.
+function syncCards(container) {
+  const exportSection = container.querySelector('#rs-export-section');
+  const want = new Set(store.results.map(r => String(r.rid)));
+  container.querySelectorAll('[data-result-card]').forEach(card => {
+    if (!want.has(card.dataset.resultCard)) removeCard(card);
   });
+  const added = [];
+  store.results.forEach(entry => {
+    let card = container.querySelector(`#result-card-${entry.rid}`);
+    // A rerun that refreshed this entry (state.js stamps a new run) rebuilds its card, so the
+    // fake data follows the plot's current area and cloud cover.
+    if (card && card.dataset.run !== String(entry.run)) {
+      removeCard(card);
+      card = null;
+    }
+    if (!card) {
+      const drawn = (store.drawnPlots && store.drawnPlots[entry.plotId]) || {};
+      resultData[entry.rid] = FAKE_DATA.makeDrawnPlot(entry.plotId, {
+        areaRai: drawn.areaRai,
+        cloud: entry.cloud === '' || entry.cloud === undefined || entry.cloud === null ? 38 : entry.cloud,
+        variant: fnVariant(entry.fn)
+      });
+      exportSection.insertAdjacentHTML('beforebegin', cardHtml(entry));
+      card = container.querySelector(`#result-card-${entry.rid}`);
+      added.push(entry.rid);
+    }
+    container.querySelector('#rs-scroll').insertBefore(card, exportSection);
+  });
+  added.forEach(rid => initChartsFor(rid));
+}
+
+function removeCard(card) {
+  if (window.Chart) {
+    card.querySelectorAll('canvas').forEach(c => { const ch = Chart.getChart(c); if (ch) ch.destroy(); });
+  }
+  delete resultData[card.dataset.resultCard];
+  card.remove();
 }
 
 // Tiny per-chart export buttons (PNG / SVG / CSV), shown left of the expand icon.
-function exportButtons(type, id) {
+function exportButtons(type, rid) {
   return ['png', 'svg', 'csv'].map(fmt =>
-    `<button class="rs-export-btn" data-fmt="${fmt}" data-type="${type}" data-id="${id}" title="ดาวน์โหลด .${fmt.toUpperCase()}">${fmt.toUpperCase()}</button>`
+    `<button class="rs-export-btn" data-fmt="${fmt}" data-type="${type}" data-rid="${rid}" title="ดาวน์โหลด .${fmt.toUpperCase()}">${fmt.toUpperCase()}</button>`
   ).join('');
 }
 
 const EXPAND_ICON = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>`;
 
-function cardHtml(id) {
-  const plot = plotData(id);
-  const drawn = store.drawnPlots && store.drawnPlots[id];
-  const title = drawn ? `แปลง ${id} <span class="font-normal text-xs text-gray-500">(${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'})</span>` : `แปลง ${id}`;
-  let html = '';
-    html += `
-      <div id="plot-card-${id}" data-plot-card="${id}" class="hidden border-b border-gray-200">
-        <!-- Card header: the collapse toggle lives here so it stays visible when the body is collapsed -->
-        <div class="px-3 py-2 bg-white flex justify-between items-center">
+const CANVAS_PREFIX = { histogram: 'chart-hist', line: 'chart-line', doughnut: 'chart-doughnut' };
+const canvasId = (type, rid) => `${CANVAS_PREFIX[type]}-r${rid}`;
+
+function chartBox(type, rid) {
+  return `
+          <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
+            <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
+              <span class="text-xs text-gray-500 leading-snug min-w-0">${cardTitle(type)}</span>
+              <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons(type, rid)}
+                <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="${type}" data-rid="${rid}">${EXPAND_ICON}</button>
+              </div>
+            </div>
+            <div class="h-24 px-1 pb-1"><canvas id="${canvasId(type, rid)}"></canvas></div>
+          </div>`;
+}
+
+function cardHtml(entry) {
+  const { rid, plotId, fn, dateRange } = entry;
+  const plot = dataOf(rid);
+  const drawn = store.drawnPlots && store.drawnPlots[plotId];
+  const tag = drawn ? ` <span class="font-normal text-xs text-gray-500 whitespace-nowrap">(${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'})</span>` : '';
+  const name = escapeHtml(plotName(plotId));
+  const dates = dateRange && (dateRange.start || dateRange.end)
+    ? `<br>ช่วงวันที่ : ${escapeHtml(dateRange.start || '-')} ถึง ${escapeHtml(dateRange.end || '-')}` : '';
+  let html = `
+      <div id="result-card-${rid}" data-result-card="${rid}" data-plot-id="${plotId}" data-run="${entry.run}" class="border-b border-gray-200">
+        <!-- Card header: collapse and close live here so they stay visible when the body is collapsed -->
+        <div class="px-3 py-2 bg-white flex justify-between items-center gap-2">
           <div class="min-w-0">
-            <span class="font-bold text-sm text-gray-800">${title}</span>
-            <div class="rs-card-func text-xs text-[#2d7a3a] truncate"></div>
+            <div class="font-bold text-sm text-gray-800 truncate"><span class="rs-card-name" title="${name}">${name}</span>${tag}</div>
+            <div class="rs-card-func text-xs text-[#2d7a3a] truncate">${escapeHtml(fn)}</div>
           </div>
-          <button class="card-toggle text-xs border border-gray-300 px-2 py-0.5 rounded text-gray-500 hover:bg-gray-100 bg-white" data-id="${id}">ย่อ</button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button class="card-toggle text-xs border border-gray-300 px-2 py-0.5 rounded text-gray-500 hover:bg-gray-100 bg-white" data-rid="${rid}">ย่อ</button>
+            <button class="rs-card-close text-xs border border-gray-300 w-6 h-6 leading-none rounded text-gray-500 hover:bg-red-50 hover:text-red-600 hover:border-red-300 bg-white" data-rid="${rid}" title="ปิดผลลัพธ์" aria-label="ปิดผลลัพธ์">✕</button>
+          </div>
         </div>
         <!-- Card body -->
-        <div id="plot-body-${id}" class="px-3 pb-2">
-          <p class="text-xs text-gray-700 mb-2 leading-relaxed">${plot.stats}</p>
-    `;
-
-    if (plot.histogramData) {
-      html += `
-          <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
-            <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
-              <span class="text-xs text-gray-500 leading-snug min-w-0">${cardTitle('histogram')}</span>
-              <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons('histogram', id)}
-                <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="histogram" data-id="${id}">${EXPAND_ICON}</button>
-              </div>
-            </div>
-            <div class="h-24 px-1 pb-1"><canvas id="chart-hist-${id}"></canvas></div>
-          </div>
-      `;
-    }
-
-    if (plot.lineData) {
-      html += `
-          <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
-            <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
-              <span class="text-xs text-gray-500 leading-snug min-w-0">${cardTitle('line')}</span>
-              <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons('line', id)}
-                <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="line" data-id="${id}">${EXPAND_ICON}</button>
-              </div>
-            </div>
-            <div class="h-24 px-1 pb-1"><canvas id="chart-line-${id}"></canvas></div>
-          </div>
-      `;
-    }
-
-    if (plot.doughnutData) {
-      html += `
-          <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
-            <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
-              <span class="text-xs text-gray-500 leading-snug min-w-0">${cardTitle('doughnut')}</span>
-              <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons('doughnut', id)}
-                <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="doughnut" data-id="${id}">${EXPAND_ICON}</button>
-              </div>
-            </div>
-            <div class="h-24 px-1 pb-1"><canvas id="chart-doughnut-${id}"></canvas></div>
-          </div>
-      `;
-    }
-
-    html += `
+        <div id="result-body-${rid}" class="px-3 pb-2">
+          <p class="rs-card-stats text-xs text-gray-700 mb-2 leading-relaxed">${escapeHtml(plot.stats)}${dates}</p>`;
+  if (plot.histogramData) html += chartBox('histogram', rid);
+  if (plot.lineData) html += chartBox('line', rid);
+  if (plot.doughnutData) html += chartBox('doughnut', rid);
+  html += `
         </div>
-      </div>
-    `;
-    return html;
+      </div>`;
+  return html;
 }
 
 function renderSidebar(container) {
   container.style.width = '325px';
   container.style.height = 'calc(100vh - 70px)';
 
-  let html = `<div class="flex flex-col h-full overflow-y-auto bg-white">`;
+  let html = `<div id="rs-scroll" class="flex flex-col h-full overflow-y-auto bg-white">`;
 
-  // No cards at start: each drawn plot adds its own card (draw:complete), before this section.
+  // No cards at start: each bank entry (store.results) adds its own card, before this section.
 
   // Result export section (report appendix fig. 4: download options at the bottom of the results panel)
   html += `
     <div id="rs-export-section" class="px-3 py-2 bg-gray-100 border-b border-gray-200">
       <div class="text-xs font-bold text-gray-700 mb-1">ดาวน์โหลดผลลัพธ์</div>
-      <p class="text-[10px] text-gray-500 mb-1.5 leading-snug">ดาวน์โหลดกราฟแต่ละรายการได้จากปุ่ม PNG / SVG / CSV ที่หัวกราฟ หรือดาวน์โหลดข้อมูลของทุกแปลงที่เลือกเป็นไฟล์ .CSV</p>
+      <p class="text-[10px] text-gray-500 mb-1.5 leading-snug">ดาวน์โหลดกราฟแต่ละรายการได้จากปุ่ม PNG / SVG / CSV ที่หัวกราฟ หรือดาวน์โหลดข้อมูลของทุกผลลัพธ์ในรายการเป็นไฟล์ .CSV</p>
       <button id="rs-export-all" class="w-full text-xs border border-gray-300 px-2 py-1 rounded bg-white text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-green-500">ดาวน์โหลดทั้งหมด (.CSV)</button>
     </div>
   `;
@@ -234,13 +242,14 @@ function initCharts(container) {
   Chart.defaults.color = '#64748b'; // text-slate-500
 }
 
-function initChartsFor(id) {
+function initChartsFor(rid) {
   if (!window.Chart) return;
-  const plot = plotData(id);
-  if (!plot) return;
+  const plot = dataOf(rid);
+  const entry = entryOf(rid);
+  if (!plot || !entry) return;
   {
     if (plot.histogramData) {
-      const ctx = document.getElementById(`chart-hist-${id}`);
+      const ctx = document.getElementById(canvasId('histogram', rid));
       if (ctx) {
         new Chart(ctx, {
           type: 'bar',
@@ -248,13 +257,13 @@ function initChartsFor(id) {
             labels: plot.histogramData.labels,
             datasets: [
               {
-                label: histSeriesLabels()[0],
+                label: histSeriesLabels(entry)[0],
                 data: plot.histogramData.dataset1,
                 backgroundColor: 'rgba(34, 197, 94, 0.8)',
                 borderRadius: 4
               },
               {
-                label: histSeriesLabels()[1],
+                label: histSeriesLabels(entry)[1],
                 data: plot.histogramData.dataset2,
                 backgroundColor: 'rgba(59, 130, 246, 0.8)',
                 borderRadius: 4
@@ -290,7 +299,7 @@ function initChartsFor(id) {
     }
 
     if (plot.lineData) {
-      const ctx = document.getElementById(`chart-line-${id}`);
+      const ctx = document.getElementById(canvasId('line', rid));
       if (ctx) {
         new Chart(ctx, {
           type: 'line',
@@ -341,7 +350,7 @@ function initChartsFor(id) {
     }
 
     if (plot.doughnutData) {
-      const ctx = document.getElementById(`chart-doughnut-${id}`);
+      const ctx = document.getElementById(canvasId('doughnut', rid));
       if (ctx) {
         new Chart(ctx, {
           type: 'doughnut',
@@ -385,12 +394,12 @@ function initChartsFor(id) {
 }
 
 function setupInteractions(container) {
-  // Delegated on the panel because every card is added later (one per drawn plot).
+  // Delegated on the panel because every card is added later (one per bank entry).
   container.addEventListener('click', (e) => {
     const toggle = e.target.closest('.card-toggle');
     if (toggle) {
-      const id = toggle.getAttribute('data-id');
-      const content = document.getElementById(`plot-body-${id}`);
+      const rid = toggle.getAttribute('data-rid');
+      const content = document.getElementById(`result-body-${rid}`);
       if (!content) return;
       const willShow = content.classList.contains('hidden');
       content.classList.toggle('hidden', !willShow);
@@ -398,15 +407,27 @@ function setupInteractions(container) {
       return;
     }
 
+    // ✕ closes one result card; state.js drops the entry and the card follows (syncCards).
+    const closeBtn = e.target.closest('.rs-card-close');
+    if (closeBtn) {
+      e.stopPropagation();
+      const rid = Number(closeBtn.getAttribute('data-rid'));
+      const entry = entryOf(rid);
+      const label = entry ? resultLabel(entry) : '';
+      bus.emit('result:remove', { rid });
+      if (label) toast(`ปิดผลลัพธ์ ${label} แล้ว`);
+      return;
+    }
+
     // Per-chart export buttons (PNG / SVG / CSV)
     const exportBtn = e.target.closest('.rs-export-btn');
     if (exportBtn) {
       e.stopPropagation();
-      exportChart(exportBtn.getAttribute('data-fmt'), exportBtn.getAttribute('data-type'), exportBtn.getAttribute('data-id'));
+      exportChart(exportBtn.getAttribute('data-fmt'), exportBtn.getAttribute('data-type'), Number(exportBtn.getAttribute('data-rid')));
       return;
     }
 
-    // Section-level export: one CSV of every currently selected plot's data
+    // Section-level export: one CSV of every result in the bank
     if (e.target.closest('#rs-export-all')) {
       exportAllCsv();
       return;
@@ -417,26 +438,29 @@ function setupInteractions(container) {
     if (expandBtn) {
       e.stopPropagation();
       const type = expandBtn.getAttribute('data-type');
-      const id = expandBtn.getAttribute('data-id');
+      const rid = Number(expandBtn.getAttribute('data-rid'));
+      const entry = entryOf(rid);
+      if (!entry) return;
       bus.emit('chart:expand', {
-        chartId: `${type}-${id}`,
-        config: buildChartConfig(type, id),
-        title: `แปลง ${id} : ${CHART_TITLES[type] || type}`
+        chartId: `${type}-r${rid}`,
+        config: buildChartConfig(type, rid),
+        title: `${plotName(entry.plotId)} : ${CHART_TITLES[type] || type}${entry.fn ? ` (${entry.fn})` : ''}`
       });
     }
   });
 }
 
-// The two histogram series are the start and the end of the chosen date range (Designs/Processed.png
-// labels them with the two image dates).
-function histSeriesLabels() {
-  const { start, end } = store.dateRange || {};
+// The two histogram series are the start and the end of the date range the result was run with
+// (Designs/Processed.png labels them with the two image dates).
+function histSeriesLabels(entry) {
+  const { start, end } = (entry && entry.dateRange) || store.dateRange || {};
   return [start ? `ต้นช่วง ${start}` : 'ต้นช่วง', end ? `ปลายช่วง ${end}` : 'ปลายช่วง'];
 }
 
 // Builds a fresh chart config (used by the expand modal and by PNG/SVG export).
-function buildChartConfig(type, id) {
-  const plot = plotData(id);
+function buildChartConfig(type, rid) {
+  const plot = dataOf(rid);
+  const entry = entryOf(rid);
   let config = {};
   
   // Build a fresh chart config for the expanded view
@@ -446,8 +470,8 @@ function buildChartConfig(type, id) {
       data: {
         labels: plot.histogramData.labels,
         datasets: [
-          { label: histSeriesLabels()[0], data: plot.histogramData.dataset1, backgroundColor: 'rgba(34, 197, 94, 0.8)', borderRadius: 4 },
-          { label: histSeriesLabels()[1], data: plot.histogramData.dataset2, backgroundColor: 'rgba(59, 130, 246, 0.8)', borderRadius: 4 }
+          { label: histSeriesLabels(entry)[0], data: plot.histogramData.dataset1, backgroundColor: 'rgba(34, 197, 94, 0.8)', borderRadius: 4 },
+          { label: histSeriesLabels(entry)[1], data: plot.histogramData.dataset2, backgroundColor: 'rgba(59, 130, 246, 0.8)', borderRadius: 4 }
         ]
       },
       options: {
@@ -495,13 +519,14 @@ function buildChartConfig(type, id) {
 // ---------------------------------------------------------------------------
 
 
-// Returns { header: [...], rows: [[...], ...] } for one chart of one plot.
-function chartTable(type, id) {
-  const plot = plotData(id);
+// Returns { header: [...], rows: [[...], ...] } for one chart of one result entry.
+function chartTable(type, rid) {
+  const plot = dataOf(rid);
+  if (!plot) return null;
   if (type === 'histogram' && plot.histogramData) {
     const h = plot.histogramData;
     return {
-      header: ['บาก้าอินเด็กซ์', ...histSeriesLabels()],
+      header: ['บาก้าอินเด็กซ์', ...histSeriesLabels(entryOf(rid))],
       rows: h.labels.map((l, i) => [l, h.dataset1[i] ?? '', h.dataset2[i] ?? '']),
     };
   }
@@ -555,9 +580,9 @@ const EXPORT_H = 450;
 
 // Renders the chart on an offscreen canvas (white background, title, no animation) and returns a PNG
 // data URL. Rendering offscreen means export also works when the card body is collapsed.
-function renderChartPng(type, id) {
-  if (!window.Chart) return null;
-  const config = buildChartConfig(type, id);
+function renderChartPng(type, rid) {
+  if (!window.Chart || !dataOf(rid)) return null;
+  const config = buildChartConfig(type, rid);
   if (!config.type) return null;
 
   const canvas = document.createElement('canvas');
@@ -587,7 +612,7 @@ function renderChartPng(type, id) {
   config.options.animation = false;
   config.options.devicePixelRatio = 1;
   config.options.plugins = config.options.plugins || {};
-  config.options.plugins.title = { display: true, text: `${CHART_TITLES[type]} : แปลง ${id}`, font: { size: 16, family: CHART_FONT } };
+  config.options.plugins.title = { display: true, text: `${CHART_TITLES[type]} : ${resultLabel(entryOf(rid))}`, font: { size: 16, family: CHART_FONT } };
   config.plugins = [whiteBg];
 
   let dataUrl = null;
@@ -620,18 +645,27 @@ function toast(message) {
   bus.emit('toast', { message, ms: 2500 });
 }
 
-function exportChart(fmt, type, id) {
-  const base = `baka_plot${id}_${type}`;
+// File names stay ASCII: baka_plot{id}_{type}.{ext}, or baka_plot{id}_r{rid}_{type}.{ext} when the
+// plot has more than one result in the bank.
+function exportBase(type, entry) {
+  const many = store.results.filter(r => r.plotId === entry.plotId).length > 1;
+  return many ? `baka_plot${entry.plotId}_r${entry.rid}_${type}` : `baka_plot${entry.plotId}_${type}`;
+}
+
+function exportChart(fmt, type, rid) {
+  const entry = entryOf(rid);
+  if (!entry) return toast('ไม่มีข้อมูลสำหรับดาวน์โหลด');
+  const base = exportBase(type, entry);
 
   if (fmt === 'csv') {
-    const table = chartTable(type, id);
+    const table = chartTable(type, rid);
     if (!table) return toast('ไม่มีข้อมูลสำหรับดาวน์โหลด');
     const csv = toCsv([table.header, ...table.rows]);
     downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${base}.csv`);
     return toast(`ดาวน์โหลด ${base}.csv แล้ว`);
   }
 
-  const png = renderChartPng(type, id);
+  const png = renderChartPng(type, rid);
   if (!png) return toast('ไม่สามารถสร้างภาพกราฟได้');
 
   if (fmt === 'png') {
@@ -642,7 +676,7 @@ function exportChart(fmt, type, id) {
   if (fmt === 'svg') {
     // Mockup-grade SVG: the rendered chart (which already carries its Thai title) embedded as an
     // <image>, with the same title in the SVG <title> element.
-    const title = `${CHART_TITLES[type]} : แปลง ${id}`;
+    const title = `${CHART_TITLES[type]} : ${resultLabel(entry)}`;
     const svg =
       `<?xml version="1.0" encoding="UTF-8"?>\n` +
       `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
@@ -656,26 +690,28 @@ function exportChart(fmt, type, id) {
   }
 }
 
-// One long-format CSV of every plot with results: plot, chart, label, series, value.
+// One long-format CSV of every result in the bank (newest first): plot name, function, chart, label,
+// series, value.
 function exportAllCsv() {
-  const ids = cardPlotIds().filter(id => id in store.processedPlots);
-  if (!ids.length) return toast('ยังไม่มีผลลัพธ์');
+  const entries = store.results.filter(r => dataOf(r.rid));
+  if (!entries.length) return toast('ยังไม่มีผลลัพธ์');
 
-  const rows = [['แปลง', 'กราฟ', 'ป้ายกำกับ', 'ชุดข้อมูล', 'ค่า']];
-  ids.forEach(id => {
+  const rows = [['แปลง', 'ฟังก์ชัน', 'กราฟ', 'ป้ายกำกับ', 'ชุดข้อมูล', 'ค่า']];
+  entries.forEach(entry => {
     ['histogram', 'line', 'doughnut'].forEach(type => {
-      const table = chartTable(type, id);
+      const table = chartTable(type, entry.rid);
       if (!table) return;
       table.rows.forEach(r => {
         for (let c = 1; c < table.header.length; c++) {
           if (r[c] === '' || r[c] === undefined) continue;
-          rows.push([`แปลง ${id}`, CHART_TITLES[type], r[0], table.header[c], r[c]]);
+          rows.push([plotName(entry.plotId), entry.fn, CHART_TITLES[type], r[0], table.header[c], r[c]]);
         }
       });
     });
   });
 
+  const ids = [...new Set(entries.map(r => r.plotId))].sort((a, b) => a - b);
   const filename = `baka_plots_${ids.join('-')}_all.csv`;
   downloadBlob(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }), filename);
-  toast(`ดาวน์โหลดข้อมูล ${ids.length} แปลง (${filename}) แล้ว`);
+  toast(`ดาวน์โหลดข้อมูล ${entries.length} ผลลัพธ์ (${filename}) แล้ว`);
 }
