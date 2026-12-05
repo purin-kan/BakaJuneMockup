@@ -1,10 +1,10 @@
-// Fake data owned by the Map Overlays (SVG polygon coordinates, 0–100 viewBox space).
+// Fake data owned by the Map Overlays (SVG polygon coordinates in photo space: viewBox 0 0 191.5 100 = assets/satellite.png, cover-scaled).
 // Edit this file freely if you own map/overlays.
 
 export const polygons = {
-  1: '10,70 25,65 30,85 15,90',
-  2: '60,40 75,50 65,80 50,70',
-  3: '80,10 95,20 85,45 70,35'
+  1: '60.64,67.56 73.81,63.17 78.19,80.72 65.03,85.11',
+  2: '104.53,41.22 117.69,50.00 108.92,76.33 95.75,67.56',
+  3: '122.08,14.89 135.25,23.67 126.47,45.61 113.31,36.83'
 };
 
 // Legacy: the old "วาดอัตโนมัติ" tool stamped this fixed shape at the click point. The tool now

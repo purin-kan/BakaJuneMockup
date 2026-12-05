@@ -25,6 +25,10 @@ const MODE_CURSOR = {
   [TOOL_DELETE]: 'default'
 };
 
+// viewBox in photo space: assets/satellite.png is 1490x778, so 100 units tall = 191.5 units wide.
+const VB_W = 191.5;
+const VB_H = 100;
+
 const CLOSE_DIST = 2;      // viewBox units: clicking this close to the first vertex closes the polygon
 const DUP_DIST = 0.4;      // viewBox units: a click this close to the last vertex is ignored (dblclick)
 const SCAN_MS = 600;       // auto-detect "scanning" animation duration
@@ -72,7 +76,7 @@ function simplify(points, eps) {
 }
 
 // Rough area in ไร่ from viewBox units² (calibrated so preset plot 1 ≈ 3.9 ไร่). Fake but consistent.
-const RAI_PER_UNIT2 = 0.013;
+const RAI_PER_UNIT2 = 0.0169;
 function polygonArea(points) {
   let a = 0;
   for (let i = 0; i < points.length; i++) {
@@ -111,9 +115,11 @@ class MapOverlays {
     this.svg = document.getElementById('map-overlays');
     if (!this.svg) return;
 
-    if (!this.svg.hasAttribute('viewBox')) {
-        this.svg.setAttribute('viewBox', '0 0 100 100');
-    }
+    // Plot coordinates live in photo space: the viewBox has the photo's aspect ratio (1490x778 →
+    // 191.5 x 100 units) and 'slice' scales it exactly like the photo's CSS background-size: cover
+    // (centred), so plots stay pinned to the fields at any window size.
+    this.svg.setAttribute('viewBox', `0 0 ${VB_W} ${VB_H}`);
+    this.svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
 
     // Ensure the SVG covers its container
     this.svg.style.width = '100%';
@@ -313,16 +319,15 @@ class MapOverlays {
     return [p.x, p.y];
   }
 
-  // Visible area of the svg element in viewBox units. With the default preserveAspectRatio the
-  // 0-100 viewBox is letterboxed, so a wide screen shows x < 0 and x > 100; shapes are clamped to
-  // what is actually on screen rather than to the 0-100 square.
+  // Visible part of the photo in viewBox units. With 'slice' (cover) the window crops the photo,
+  // so shapes are clamped to what is actually on screen.
   visibleBounds() {
     const r = this.svg.getBoundingClientRect();
     const [x0, y0] = this.toSvg(r.left, r.top);
     const [x1, y1] = this.toSvg(r.right, r.bottom);
     return {
-      minX: Math.min(0, x0), maxX: Math.max(100, x1),
-      minY: Math.min(0, y0), maxY: Math.max(100, y1)
+      minX: Math.max(0, x0), maxX: Math.min(VB_W, x1),
+      minY: Math.max(0, y0), maxY: Math.min(VB_H, y1)
     };
   }
 
