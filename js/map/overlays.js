@@ -29,6 +29,17 @@ const MODE_CURSOR = {
 const VB_W = 191.5;
 const VB_H = 100;
 
+// The photo is centred on the visible map. On the main screen that is right of the left sidebar
+// (325px wide), so the photo and this svg are both widened by that much past the map's right edge
+// (clipped by overflow-hidden). With results shown the right sidebar covers the same width, so the
+// extra width goes back to 0 (centred between the sidebars). Width animates like a map pan.
+const PHOTO_SHIFT_PX = 325;
+
+// Processed plots: a pixel grid in the legend's BAKA Index colours (0.0 … 0.7, js/panels/legend.js),
+// clipped to the outline, like the real app's index raster.
+const HEAT_COLORS = ['#7B1A00', '#E06000', '#F5C07A', '#FFFF00', '#AEDD8A', '#5CC44A', '#2A9A2A', '#006600'];
+const HEAT_CELL = 1.2;       // viewBox units per raster cell
+
 const CLOSE_DIST = 2;      // viewBox units: clicking this close to the first vertex closes the polygon
 const DUP_DIST = 0.4;      // viewBox units: a click this close to the last vertex is ignored (dblclick)
 const SCAN_MS = 600;       // auto-detect "scanning" animation duration
@@ -122,11 +133,20 @@ class MapOverlays {
     this.svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
 
     // Ensure the SVG covers its container
-    this.svg.style.width = '100%';
     this.svg.style.height = '100%';
     this.svg.style.position = 'absolute';
     this.svg.style.top = '0';
     this.svg.style.left = '0';
+    this.svg.classList.remove('inset-0', 'w-full');
+    this.photo = document.querySelector('#map-container > .bg-cover');
+    if (this.photo) {
+      this.photo.classList.remove('inset-0');
+      Object.assign(this.photo.style, { top: '0', left: '0', height: '100%' });
+    }
+    this.setPhotoShift(store.currentState !== AppState.PROCESSED);
+    requestAnimationFrame(() => {
+      [this.svg, this.photo].forEach(n => { if (n) n.style.transition = 'width 0.3s'; });
+    });
     this.svg.style.zIndex = '10';
 
     // Preset plots (FAKE_DATA.polygons), shown in every state (see stylePlots).
@@ -151,15 +171,7 @@ class MapOverlays {
 
   renderInitialPolygons() {
     const defs = el('defs');
-    const linearGradient = el('linearGradient', { x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
-    linearGradient.id = 'heatmap-gradient';
-
-    linearGradient.innerHTML = `
-      <stop offset="0%" stop-color="rgba(239, 68, 68, 0.7)"/>
-      <stop offset="50%" stop-color="rgba(234, 179, 8, 0.7)"/>
-      <stop offset="100%" stop-color="rgba(34, 197, 94, 0.7)"/>
-    `;
-    defs.appendChild(linearGradient);
+    this.defs = defs;
     this.svg.appendChild(defs);
 
     this.plotGroup = el('g', { class: 'ov-presets' });
@@ -210,8 +222,10 @@ class MapOverlays {
     const paint = (poly, g, id) => {
       const heat = processed && store.processedPlots && id in store.processedPlots;
       const selected = !!store.selectedPlots[id];
-      poly.setAttribute('fill', heat ? 'url(#heatmap-gradient)' : selected ? SEL_FILL : UNSEL_FILL);
-      poly.setAttribute('stroke', heat ? '#ffffff' : selected ? SEL_STROKE : UNSEL_STROKE);
+      this.setHeat(g, poly, id, heat);
+      // Transparent (not 'none') so the plot stays clickable over the raster.
+      poly.setAttribute('fill', heat ? 'rgba(0,0,0,0)' : selected ? SEL_FILL : UNSEL_FILL);
+      poly.setAttribute('stroke', heat ? 'none' : selected ? SEL_STROKE : UNSEL_STROKE);
       if (!heat && !selected) poly.setAttribute('stroke-dasharray', UNSEL_DASH);
       else poly.removeAttribute('stroke-dasharray');
       g.classList.toggle('ov-plot-selected', selected);
@@ -219,6 +233,72 @@ class MapOverlays {
     };
     Object.entries(this.polygons).forEach(([id, poly]) => paint(poly, poly.parentNode, id));
     this.shapes && this.shapes.forEach(shape => paint(shape.poly, shape.g, String(shape.num)));
+  }
+
+  setPhotoShift(on) {
+    const width = `calc(100% + ${on ? PHOTO_SHIFT_PX : 0}px)`;
+    this.svg.style.width = width;
+    if (this.photo) this.photo.style.width = width;
+  }
+
+  // Add, refresh or remove a plot's index raster. Rebuilt only when its outline changes.
+  setHeat(g, poly, id, on) {
+    let heat = g.querySelector(':scope > .ov-heat');
+    const clipId = `ov-heat-clip-${id}`;
+    if (!on) {
+      if (heat) heat.remove();
+      const clip = this.defs && this.defs.querySelector(`#${clipId}`);
+      if (clip) clip.remove();
+      return;
+    }
+    const pointsAttr = poly.getAttribute('points');
+    if (heat && heat.dataset.points === pointsAttr) return;
+    if (heat) heat.remove();
+    let clip = this.defs.querySelector(`#${clipId}`);
+    if (!clip) {
+      clip = el('clipPath', { id: clipId });
+      clip.appendChild(el('polygon', {}));
+      this.defs.appendChild(clip);
+    }
+    clip.firstChild.setAttribute('points', pointsAttr);
+
+    heat = el('g', { class: 'ov-heat', 'clip-path': `url(#${clipId})`, 'shape-rendering': 'crispEdges' });
+    heat.style.pointerEvents = 'none';
+    heat.dataset.points = pointsAttr;
+    const pts = pointsAttr.trim().split(/\s+/).map(p => p.split(',').map(Number));
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    // Grid anchored to the viewBox (not the plot) so cells line up like a real raster.
+    const x0 = Math.floor(Math.min(...xs) / HEAT_CELL) * HEAT_CELL;
+    const y0 = Math.floor(Math.min(...ys) / HEAT_CELL) * HEAT_CELL;
+    const cells = [];
+    for (let y = y0; y < Math.max(...ys); y += HEAT_CELL) {
+      for (let x = x0; x < Math.max(...xs); x += HEAT_CELL) cells.push([x, y]);
+    }
+    // Smooth seeded noise per plot, then map ranks onto the plot's own histogram so the raster
+    // matches the result card (fake data, js/data/plots.data.js).
+    const rnd = prng(Number(id) * 7919 + 17);
+    const ph = Array.from({ length: 6 }, () => rnd() * Math.PI * 2);
+    const noise = cells.map(([x, y]) =>
+      Math.sin(x * 0.35 + ph[0]) + Math.sin(y * 0.31 + ph[1]) +
+      0.8 * Math.sin((x + y) * 0.22 + ph[2]) + 0.6 * Math.sin((x - y) * 0.5 + ph[3]) + rnd() * 0.9);
+    const plot = FAKE_DATA.plots[id] || FAKE_DATA.makeDrawnPlot(id);
+    const hist = (plot.histogramData && plot.histogramData.dataset1) || [0, 0, 1, 2, 3, 2, 1, 0, 0];
+    const total = hist.reduce((a, b) => a + b, 0) || 1;
+    const order = noise.map((n, i) => i).sort((a, b) => noise[a] - noise[b]);
+    const value = new Array(cells.length);
+    let bin = 0, cum = hist[0] / total;
+    order.forEach((ci, rank) => {
+      while ((rank + 0.5) / order.length > cum && bin < hist.length - 1) cum += hist[++bin] / total;
+      value[ci] = bin; // histogram label index i = BAKA value 0.1 * (i + 1)
+    });
+    const size = (HEAT_CELL + 0.04).toFixed(2); // slight overlap: no hairline seams
+    cells.forEach(([x, y], i) => {
+      heat.appendChild(el('rect', {
+        x: x.toFixed(2), y: y.toFixed(2), width: size, height: size,
+        fill: HEAT_COLORS[Math.min(HEAT_COLORS.length - 1, value[i] + 1)]
+      }));
+    });
+    g.insertBefore(heat, poly);
   }
 
   // Layers for drawn shapes (above presets), the in-progress draft, and transient effects.
@@ -254,6 +334,7 @@ class MapOverlays {
     bus.on('draw:removed', () => this.stylePlots());
 
     bus.on('state:change', ({ state }) => {
+      this.setPhotoShift(state !== AppState.PROCESSED);
       this.stylePlots();
       // The sidebar (and its tool buttons) is disabled while processing, so exit any active
       // drawing mode through the bus; leftSidebar clears its highlight from the same event.
@@ -322,7 +403,7 @@ class MapOverlays {
   // Visible part of the photo in viewBox units. With 'slice' (cover) the window crops the photo,
   // so shapes are clamped to what is actually on screen.
   visibleBounds() {
-    const r = this.svg.getBoundingClientRect();
+    const r = (document.getElementById('map-container') || this.svg).getBoundingClientRect();
     const [x0, y0] = this.toSvg(r.left, r.top);
     const [x1, y1] = this.toSvg(r.right, r.bottom);
     return {
@@ -549,8 +630,8 @@ class MapOverlays {
     let points = null;
     let fallback = false;
     try {
-      const mapEl = document.getElementById('map-container') || this.svg;
-      const outline = await detectFieldAt(FAKE_DATA.backgroundImage, mapEl.getBoundingClientRect(), clientX, clientY);
+      const photoEl = this.photo || this.svg; // the (widened) photo element: its cover transform
+      const outline = await detectFieldAt(FAKE_DATA.backgroundImage, photoEl.getBoundingClientRect(), clientX, clientY);
       if (outline) points = simplify(outline.map(([x, y]) => this.clampPoint(this.toSvg(x, y), b)), 0.18);
     } catch (err) {
       console.warn('auto-bound: image analysis unavailable, using a procedural outline', err);
@@ -682,6 +763,7 @@ class MapOverlays {
 
   updateShapeGeometry(shape) {
     shape.poly.setAttribute('points', fmt(shape.points));
+    if (shape.g.querySelector(':scope > .ov-heat')) this.setHeat(shape.g, shape.poly, String(shape.num), true);
     const [cx, cy] = centroid(shape.points);
     shape.label.setAttribute('x', cx.toFixed(2));
     shape.label.setAttribute('y', cy.toFixed(2));
