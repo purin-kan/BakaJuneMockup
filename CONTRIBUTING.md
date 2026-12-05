@@ -67,5 +67,6 @@ mention it in your PR so others can rebase:
 - One branch per panel/task; keep PRs small and scoped to your area.
 - Run locally over HTTP (ES modules don't work from `file://`) — see `README.md`:
   `python -m http.server 8000` then open http://localhost:8000.
-- Sanity-check before pushing: `node --check js/<file>.js` catches most syntax errors (but not all —
-  e.g. it missed an escaped-backtick once), so also serve the app and click through your panel.
+- Sanity-check before pushing: `node --input-type=module --check < js/<file>.js` (plain
+  `node --check` does not parse these files as modules and misses real errors), then serve the app,
+  check the browser console, and click through your panel.

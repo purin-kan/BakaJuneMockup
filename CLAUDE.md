@@ -17,11 +17,14 @@ There is **no build step, no package.json, no test framework, and no linter.** I
   opening `index.html` via `file://` fails with a CORS error and a blank page.
   From the project root: `python -m http.server 8000` then open `http://localhost:8000`
   (or `npx serve .`, or VS Code Live Server).
-- **Syntax-check JS:** `node --check js/<file>.js` (loops over files in bash). This is the only
-  automated verification available — use it after edits since there are no tests.
-- **Manual verification:** use the dev toolbar (bottom-center: `Home` / `All Hide` / `Processing` /
-  `Processed`) to jump between states, and walk the flow: select plots → click **กลับไปที่แปลง** →
-  Processing (~4s bar) → Processed.
+- **Syntax-check JS:** check each file as an ES module by piping it on stdin:
+  `for f in js/*.js js/*/*.js; do node --input-type=module --check < "$f" || echo "FAIL $f"; done` (bash).
+  Plain `node --check js/<file>.js` is NOT enough: it does not treat these files as modules and passed
+  a file with an unbalanced `});` that left the page blank. This is the only automated verification
+  available, so also load the page and check the console for errors.
+- **Manual verification:** the dev toolbar is currently disabled (commented out in `js/main.js`), so walk
+  the flow: draw or pick plots (section 1/2) → pick a function (its description appears) →
+  **เริ่มประมวลผล** → Processing (~2s bar) → Processed.
 
 ## Architecture
 
@@ -62,8 +65,11 @@ create its mount `<div>` in `index.html`, export an `init`, then add the import 
 
 `AppState` drives the UI via **progressive disclosure**: panels show/hide themselves by toggling
 Tailwind's `hidden` class inside their own `state:change` listeners (results/legend/analysis appear
-only in `processed`). Map polygons are additionally gated on the `processed` state, so plots can be
-pre-selected in the sidebar while the Home map stays clean. Avoid setting inline `display` on panels
+only in `processed`). Map plots are always shown and numbered: selected plots are solid green,
+unselected ones dashed, and plots with results show the heatmap once processed (clicking a plot with
+no tool active toggles it). Results accumulate across runs in `store.processedPlots`; the result cards
+follow it, not the current checkboxes. ยกเลิก during processing returns to the previous screen, and in
+`processed` it clears all results. Avoid setting inline `display` on panels
 except in the dev toolbar's "All Hide" (which intentionally overrides, then restores `display:''`).
 
 ## Styling

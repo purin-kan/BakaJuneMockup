@@ -1,3 +1,24 @@
 /* Styles owned by the Right Sidebar panel.
    Prefer Tailwind utility classes inside js/panels/rightSidebar.js. Use this file only for custom
    CSS that Tailwind can't express. This file is yours — no other panel-owner should edit it. */
+
+/* Tiny per-chart export buttons (PNG / SVG / CSV) in each chart header */
+#panel-rightSidebar .rs-export-btn {
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 3px;
+  border: 1px solid #e5e7eb;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #6b7280;
+  cursor: pointer;
+}
+#panel-rightSidebar .rs-export-btn:hover {
+  color: #2d7a3a;
+  border-color: #2d7a3a;
+  background: #f0fdf4;
+}
+#panel-rightSidebar .rs-export-btn:focus-visible {
+  outline: 2px solid #22c55e;
+  outline-offset: 1px;
+}

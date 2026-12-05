@@ -8,13 +8,6 @@ export function initRightSidebar() {
   // Render initial UI Structure
   renderSidebar(container);
 
-  // Store references to the cards
-  const plotCards = {
-    1: container.querySelector('#plot-card-1'),
-    2: container.querySelector('#plot-card-2'),
-    3: container.querySelector('#plot-card-3'),
-  };
-
   // Initialize charts after canvas elements are in DOM
   initCharts(container);
   
@@ -37,7 +30,7 @@ export function initRightSidebar() {
   bus.on('state:change', ({ state }) => {
     if (state === AppState.PROCESSED) {
       container.classList.remove('hidden');
-      updatePlotVisibility(plotCards);
+      updatePlotVisibility(container);
       shiftRight(true);
     } else {
       container.classList.add('hidden');
@@ -45,50 +38,83 @@ export function initRightSidebar() {
     }
   });
 
-  // Contract 2: Listen to plot:toggle to show/hide individual plot cards
-  bus.on('plot:toggle', ({ id, on }) => {
-    if (store.currentState === AppState.PROCESSED) {
-      updatePlotVisibility(plotCards);
+  // Cards follow store.processedPlots (results accumulate across runs, UX report 1a), not the
+  // current checkbox selection, so ticking a new plot does not hide results already computed.
+
+  // Drawn plots (map/overlays → state.js) get their own result card, built from generated fake data.
+  bus.on('draw:complete', ({ plotId }) => {
+    if (plotId === undefined || plotId === null || FAKE_DATA.plots[plotId]) return;
+    const drawn = store.drawnPlots[plotId] || {};
+    drawnPlotData[plotId] = FAKE_DATA.makeDrawnPlot(plotId, {
+      areaRai: drawn.areaRai,
+      cloud: store.cloudCover || 38
+    });
+    const exportSection = container.querySelector('#rs-export-section');
+    exportSection.insertAdjacentHTML('beforebegin', cardHtml(plotId));
+    initChartsFor(plotId);
+    if (store.currentState === AppState.PROCESSED) updatePlotVisibility(container);
+  });
+
+  bus.on('draw:removed', ({ plotId }) => {
+    const card = container.querySelector(`#plot-card-${plotId}`);
+    if (!card) return;
+    if (window.Chart) {
+      card.querySelectorAll('canvas').forEach(c => { const ch = Chart.getChart(c); if (ch) ch.destroy(); });
     }
+    card.remove();
+    delete drawnPlotData[plotId];
   });
 
   // Initial visibility check in case state is already PROCESSED
   if (store.currentState === AppState.PROCESSED) {
     container.classList.remove('hidden');
-    updatePlotVisibility(plotCards);
+    updatePlotVisibility(container);
   } else {
     container.classList.add('hidden');
   }
 }
 
-function updatePlotVisibility(cards) {
-  Object.keys(cards).forEach(id => {
-    const card = cards[id];
-    if (card) {
-      if (store.selectedPlots[id]) {
-        card.classList.remove('hidden');
-      } else {
-        card.classList.add('hidden');
-      }
-    }
+// Fake results for plots drawn on the map, keyed by plot id (preset plots live in FAKE_DATA.plots).
+const drawnPlotData = {};
+const plotData = (id) => FAKE_DATA.plots[id] || drawnPlotData[id];
+
+// Every plot that currently has a result card, in card order.
+function cardPlotIds() {
+  return Array.from(document.querySelectorAll('#panel-rightSidebar [data-plot-card]')).map(el => el.dataset.plotCard);
+}
+
+function updatePlotVisibility(container) {
+  container.querySelectorAll('[data-plot-card]').forEach(card => {
+    const id = card.dataset.plotCard;
+    const has = id in store.processedPlots;
+    card.classList.toggle('hidden', !has);
+    const fn = card.querySelector('.rs-card-func');
+    if (fn) fn.textContent = has && store.processedPlots[id] ? store.processedPlots[id] : '';
   });
+}
+
+// Tiny per-chart export buttons (PNG / SVG / CSV), shown left of the expand icon.
+function exportButtons(type, id) {
+  return ['png', 'svg', 'csv'].map(fmt =>
+    `<button class="rs-export-btn" data-fmt="${fmt}" data-type="${type}" data-id="${id}" title="ดาวน์โหลด .${fmt.toUpperCase()}">${fmt.toUpperCase()}</button>`
+  ).join('');
 }
 
 const EXPAND_ICON = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>`;
 
-function renderSidebar(container) {
-  container.style.width = '325px';
-  container.style.height = 'calc(100vh - 70px)';
-
-  let html = `<div class="flex flex-col h-full overflow-y-auto bg-white">`;
-
-  Object.keys(FAKE_DATA.plots).forEach(id => {
-    const plot = FAKE_DATA.plots[id];
+function cardHtml(id) {
+  const plot = plotData(id);
+  const drawn = store.drawnPlots && store.drawnPlots[id];
+  const title = drawn ? `แปลง ${id} <span class="font-normal text-xs text-gray-500">(${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'})</span>` : `แปลง ${id}`;
+  let html = '';
     html += `
-      <div id="plot-card-${id}" class="hidden border-b border-gray-200">
+      <div id="plot-card-${id}" data-plot-card="${id}" class="hidden border-b border-gray-200">
         <!-- Card header: the collapse toggle lives here so it stays visible when the body is collapsed -->
         <div class="px-3 py-2 bg-white flex justify-between items-center">
-          <span class="font-bold text-sm text-gray-800">แปลง ${id}</span>
+          <div class="min-w-0">
+            <span class="font-bold text-sm text-gray-800">${title}</span>
+            <div class="rs-card-func text-xs text-[#2d7a3a] truncate"></div>
+          </div>
           <button class="card-toggle text-xs border border-gray-300 px-2 py-0.5 rounded text-gray-500 hover:bg-gray-100 bg-white" data-id="${id}">ย่อ</button>
         </div>
         <!-- Card body -->
@@ -100,8 +126,10 @@ function renderSidebar(container) {
       html += `
           <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
             <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
-              <span class="text-xs text-gray-500">Compare histograms by BAKA Index</span>
-              <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="histogram" data-id="${id}">${EXPAND_ICON}</button>
+              <span class="text-xs text-gray-500 truncate min-w-0">Compare histograms by BAKA Index</span>
+              <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons('histogram', id)}
+                <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="histogram" data-id="${id}">${EXPAND_ICON}</button>
+              </div>
             </div>
             <div class="h-24 px-1 pb-1"><canvas id="chart-hist-${id}"></canvas></div>
           </div>
@@ -112,8 +140,10 @@ function renderSidebar(container) {
       html += `
           <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
             <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
-              <span class="text-xs text-gray-500">BAKA Index: Sugarcane Growth</span>
-              <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="line" data-id="${id}">${EXPAND_ICON}</button>
+              <span class="text-xs text-gray-500 truncate min-w-0">BAKA Index: Sugarcane Growth</span>
+              <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons('line', id)}
+                <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="line" data-id="${id}">${EXPAND_ICON}</button>
+              </div>
             </div>
             <div class="h-24 px-1 pb-1"><canvas id="chart-line-${id}"></canvas></div>
           </div>
@@ -124,8 +154,10 @@ function renderSidebar(container) {
       html += `
           <div class="mb-2 border border-gray-200 rounded overflow-hidden bg-white">
             <div class="flex justify-between items-center px-2 pt-1.5 pb-0">
-              <span class="text-xs text-gray-500">Compare proportions by BAKA Index</span>
-              <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="doughnut" data-id="${id}">${EXPAND_ICON}</button>
+              <span class="text-xs text-gray-500 truncate min-w-0">Compare proportions by BAKA Index</span>
+              <div class="flex items-center gap-0.5 shrink-0 ml-1">${exportButtons('doughnut', id)}
+                <button class="expand-chart-btn text-gray-400 hover:text-gray-700 p-0.5" data-type="doughnut" data-id="${id}">${EXPAND_ICON}</button>
+              </div>
             </div>
             <div class="h-24 px-1 pb-1"><canvas id="chart-doughnut-${id}"></canvas></div>
           </div>
@@ -136,7 +168,25 @@ function renderSidebar(container) {
         </div>
       </div>
     `;
-  });
+    return html;
+}
+
+function renderSidebar(container) {
+  container.style.width = '325px';
+  container.style.height = 'calc(100vh - 70px)';
+
+  let html = `<div class="flex flex-col h-full overflow-y-auto bg-white">`;
+
+  Object.keys(FAKE_DATA.plots).forEach(id => { html += cardHtml(id); });
+
+  // Result export section (report appendix fig. 4: download options at the bottom of the results panel)
+  html += `
+    <div id="rs-export-section" class="px-3 py-2 bg-gray-100 border-b border-gray-200">
+      <div class="text-xs font-bold text-gray-700 mb-1">ดาวน์โหลดผลลัพธ์</div>
+      <p class="text-[10px] text-gray-500 mb-1.5 leading-snug">ดาวน์โหลดกราฟแต่ละรายการได้จากปุ่ม PNG / SVG / CSV ที่หัวกราฟ หรือดาวน์โหลดข้อมูลของทุกแปลงที่เลือกเป็นไฟล์ .CSV</p>
+      <button id="rs-export-all" class="w-full text-xs border border-gray-300 px-2 py-1 rounded bg-white text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-green-500">ดาวน์โหลดทั้งหมด (.CSV)</button>
+    </div>
+  `;
 
   html += `</div>`;
   container.innerHTML = html;
@@ -153,9 +203,14 @@ function initCharts(container) {
   Chart.defaults.font.family = "'Inter', 'Sarabun', sans-serif";
   Chart.defaults.color = '#64748b'; // text-slate-500
 
-  Object.keys(FAKE_DATA.plots).forEach(id => {
-    const plot = FAKE_DATA.plots[id];
-    
+  Object.keys(FAKE_DATA.plots).forEach(initChartsFor);
+}
+
+function initChartsFor(id) {
+  if (!window.Chart) return;
+  const plot = plotData(id);
+  if (!plot) return;
+  {
     if (plot.histogramData) {
       const ctx = document.getElementById(`chart-hist-${id}`);
       if (ctx) {
@@ -298,91 +353,299 @@ function initCharts(container) {
         });
       }
     }
-  });
+  }
 }
 
 function setupInteractions(container) {
-  // Setup Collapse/Expand toggle for cards
-  const toggles = container.querySelectorAll('.card-toggle');
-  toggles.forEach(toggle => {
-    toggle.addEventListener('click', () => {
+  // Delegated on the panel so cards added later (drawn plots) behave the same as the preset ones.
+  container.addEventListener('click', (e) => {
+    const toggle = e.target.closest('.card-toggle');
+    if (toggle) {
       const id = toggle.getAttribute('data-id');
       const content = document.getElementById(`plot-body-${id}`);
-      
-      if (content && content.classList.contains('hidden')) {
-        content.classList.remove('hidden');
-        toggle.textContent = 'ย่อ';
-      } else if (content) {
-        content.classList.add('hidden');
-        toggle.textContent = 'ขยาย';
-      }
-    });
-  });
+      if (!content) return;
+      const willShow = content.classList.contains('hidden');
+      content.classList.toggle('hidden', !willShow);
+      toggle.textContent = willShow ? 'ย่อ' : 'ขยาย';
+      return;
+    }
 
-  // Contract 3: Emit chart:expand when a chart's ⤢ icon is clicked
-  const expandBtns = container.querySelectorAll('.expand-chart-btn');
-  expandBtns.forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation(); // prevent card collapse if nested
-      
-      const type = btn.getAttribute('data-type');
-      const id = btn.getAttribute('data-id');
-      const plot = FAKE_DATA.plots[id];
-      
-      let config = {};
-      
-      // Build a fresh chart config for the expanded view
-      if (type === 'histogram') {
-        config = {
-          type: 'bar',
-          data: {
-            labels: plot.histogramData.labels,
-            datasets: [
-              { label: 'Dataset 1', data: plot.histogramData.dataset1, backgroundColor: 'rgba(34, 197, 94, 0.8)', borderRadius: 4 },
-              { label: 'Dataset 2', data: plot.histogramData.dataset2, backgroundColor: 'rgba(59, 130, 246, 0.8)', borderRadius: 4 }
-            ]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { position: 'top' } },
-            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
-          }
-        };
-      } else if (type === 'line') {
-        config = {
-          type: 'line',
-          data: {
-            labels: plot.lineData.labels,
-            datasets: [{ 
-              label: 'Trend', 
-              data: plot.lineData.values, 
-              borderColor: '#eab308', 
-              backgroundColor: 'rgba(234, 179, 8, 0.1)', 
-              fill: true, 
-              tension: 0.4,
-              borderWidth: 2,
-              pointBackgroundColor: '#ffffff',
-              pointBorderColor: '#eab308'
-            }]
-          },
-          options: { responsive: true, maintainAspectRatio: false }
-        };
-      } else if (type === 'doughnut') {
-        config = {
-          type: 'doughnut',
-          data: {
-            labels: plot.doughnutData.labels,
-            datasets: [{ data: plot.doughnutData.values, backgroundColor: ['#22c55e', '#cbd5e1'], borderWidth: 0 }]
-          },
-          options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'right' } } }
-        };
+    // Per-chart export buttons (PNG / SVG / CSV)
+    const exportBtn = e.target.closest('.rs-export-btn');
+    if (exportBtn) {
+      e.stopPropagation();
+      exportChart(exportBtn.getAttribute('data-fmt'), exportBtn.getAttribute('data-type'), exportBtn.getAttribute('data-id'));
+      return;
+    }
+
+    // Section-level export: one CSV of every currently selected plot's data
+    if (e.target.closest('#rs-export-all')) {
+      exportAllCsv();
+      return;
+    }
+
+    // Contract 3: Emit chart:expand when a chart's ⤢ icon is clicked
+    const expandBtn = e.target.closest('.expand-chart-btn');
+    if (expandBtn) {
+      e.stopPropagation();
+      const type = expandBtn.getAttribute('data-type');
+      const id = expandBtn.getAttribute('data-id');
+      bus.emit('chart:expand', { chartId: `${type}-${id}`, config: buildChartConfig(type, id) });
+    }
+  });
+}
+
+// Builds a fresh chart config (used by the expand modal and by PNG/SVG export).
+function buildChartConfig(type, id) {
+  const plot = plotData(id);
+  let config = {};
+  
+  // Build a fresh chart config for the expanded view
+  if (type === 'histogram') {
+    config = {
+      type: 'bar',
+      data: {
+        labels: plot.histogramData.labels,
+        datasets: [
+          { label: 'Dataset 1', data: plot.histogramData.dataset1, backgroundColor: 'rgba(34, 197, 94, 0.8)', borderRadius: 4 },
+          { label: 'Dataset 2', data: plot.histogramData.dataset2, backgroundColor: 'rgba(59, 130, 246, 0.8)', borderRadius: 4 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'top' } },
+        scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
       }
-      
-      bus.emit('chart:expand', { 
-        chartId: `${type}-${id}`, 
-        config 
+    };
+  } else if (type === 'line') {
+    config = {
+      type: 'line',
+      data: {
+        labels: plot.lineData.labels,
+        datasets: [{ 
+          label: 'Trend', 
+          data: plot.lineData.values, 
+          borderColor: '#eab308', 
+          backgroundColor: 'rgba(234, 179, 8, 0.1)', 
+          fill: true, 
+          tension: 0.4,
+          borderWidth: 2,
+          pointBackgroundColor: '#ffffff',
+          pointBorderColor: '#eab308'
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    };
+  } else if (type === 'doughnut') {
+    config = {
+      type: 'doughnut',
+      data: {
+        labels: plot.doughnutData.labels,
+        datasets: [{ data: plot.doughnutData.values, backgroundColor: ['#22c55e', '#cbd5e1'], borderWidth: 0 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'right' } } }
+    };
+  }
+  
+  return config;
+}
+
+// ---------------------------------------------------------------------------
+// Result export (UX report: download analysis results as .PNG, .SVG and .CSV)
+// ---------------------------------------------------------------------------
+
+const CHART_TITLES = {
+  histogram: 'Compare histograms by BAKA Index',
+  line: 'BAKA Index: Sugarcane Growth',
+  doughnut: 'Compare proportions by BAKA Index',
+};
+
+const TYPE_LABEL_TH = { histogram: 'ฮิสโทแกรม', line: 'กราฟเส้น', doughnut: 'กราฟสัดส่วน' };
+
+// Returns { header: [...], rows: [[...], ...] } for one chart of one plot.
+function chartTable(type, id) {
+  const plot = plotData(id);
+  if (type === 'histogram' && plot.histogramData) {
+    const h = plot.histogramData;
+    return {
+      header: ['BAKA Index', 'Dataset 1', 'Dataset 2'],
+      rows: h.labels.map((l, i) => [l, h.dataset1[i] ?? '', h.dataset2[i] ?? '']),
+    };
+  }
+  if (type === 'line' && plot.lineData) {
+    const d = plot.lineData;
+    return {
+      header: ['ช่วงเวลา', 'BAKA Index', 'เกณฑ์ (threshold)'],
+      rows: d.labels.map((l, i) => [l, d.values[i] ?? '', d.threshold ?? '']),
+    };
+  }
+  if (type === 'doughnut' && plot.doughnutData) {
+    const d = plot.doughnutData;
+    return { header: ['ประเภท', 'สัดส่วน (%)'], rows: d.labels.map((l, i) => [l, d.values[i] ?? '']) };
+  }
+  return null;
+}
+
+function csvCell(v) {
+  const str = String(v ?? '');
+  return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
+function toCsv(rows) {
+  // UTF-8 BOM so Excel opens Thai text correctly
+  return '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function dataUrlToBlob(dataUrl) {
+  const [meta, b64] = dataUrl.split(',');
+  const mime = (meta.match(/:(.*?);/) || [])[1] || 'image/png';
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+const EXPORT_W = 800;
+const EXPORT_H = 450;
+
+// Renders the chart on an offscreen canvas (white background, title, no animation) and returns a PNG
+// data URL. Rendering offscreen means export also works when the card body is collapsed.
+function renderChartPng(type, id) {
+  if (!window.Chart) return null;
+  const config = buildChartConfig(type, id);
+  if (!config.type) return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = EXPORT_W;
+  canvas.height = EXPORT_H;
+  // Chart.js needs the canvas in the DOM to size itself reliably; keep it off-screen.
+  const holder = document.createElement('div');
+  holder.style.cssText = `position:fixed;left:-10000px;top:0;width:${EXPORT_W}px;height:${EXPORT_H}px;`;
+  holder.appendChild(canvas);
+  document.body.appendChild(holder);
+
+  const whiteBg = {
+    id: 'rsWhiteBg',
+    beforeDraw(chart) {
+      const c = chart.ctx;
+      c.save();
+      c.globalCompositeOperation = 'destination-over';
+      c.fillStyle = '#ffffff';
+      c.fillRect(0, 0, chart.width, chart.height);
+      c.restore();
+    },
+  };
+
+  config.options = config.options || {};
+  config.options.responsive = false;
+  config.options.maintainAspectRatio = false;
+  config.options.animation = false;
+  config.options.devicePixelRatio = 1;
+  config.options.plugins = config.options.plugins || {};
+  config.options.plugins.title = { display: true, text: `${CHART_TITLES[type]} : แปลง ${id}`, font: { size: 16 } };
+  config.plugins = [whiteBg];
+
+  let dataUrl = null;
+  let chart = null;
+  try {
+    chart = new Chart(canvas, config);
+    // Flatten onto white (in case the plugin did not cover every pixel)
+    const out = document.createElement('canvas');
+    out.width = canvas.width;
+    out.height = canvas.height;
+    const octx = out.getContext('2d');
+    octx.fillStyle = '#ffffff';
+    octx.fillRect(0, 0, out.width, out.height);
+    octx.drawImage(canvas, 0, 0);
+    dataUrl = out.toDataURL('image/png');
+  } catch (err) {
+    console.warn('Chart export failed', err);
+  } finally {
+    if (chart) chart.destroy();
+    holder.remove();
+  }
+  return dataUrl;
+}
+
+function escapeXml(str) {
+  return String(str).replace(/[<>&"']/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[ch]));
+}
+
+function toast(message) {
+  bus.emit('toast', { message, ms: 2500 });
+}
+
+function exportChart(fmt, type, id) {
+  const base = `baka_plot${id}_${type}`;
+
+  if (fmt === 'csv') {
+    const table = chartTable(type, id);
+    if (!table) return toast('ไม่มีข้อมูลสำหรับดาวน์โหลด');
+    const csv = toCsv([table.header, ...table.rows]);
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${base}.csv`);
+    return toast(`ดาวน์โหลด ${base}.csv แล้ว`);
+  }
+
+  const png = renderChartPng(type, id);
+  if (!png) return toast('ไม่สามารถสร้างภาพกราฟได้');
+
+  if (fmt === 'png') {
+    downloadBlob(dataUrlToBlob(png), `${base}.png`);
+    return toast(`ดาวน์โหลด ${base}.png แล้ว`);
+  }
+
+  if (fmt === 'svg') {
+    // Mockup-grade SVG: the rendered chart embedded as an <image>, plus a text title.
+    const titleH = 32;
+    const title = `${CHART_TITLES[type]} : แปลง ${id}`;
+    const svg =
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
+      `width="${EXPORT_W}" height="${EXPORT_H + titleH}" viewBox="0 0 ${EXPORT_W} ${EXPORT_H + titleH}">\n` +
+      `  <title>${escapeXml(title)}</title>\n` +
+      `  <rect width="100%" height="100%" fill="#ffffff"/>\n` +
+      `  <text x="12" y="22" font-family="Inter, Sarabun, sans-serif" font-size="14" fill="#334155">` +
+      `${escapeXml(`BAKA Index - แปลง ${id} - ${TYPE_LABEL_TH[type] || type}`)}</text>\n` +
+      `  <image x="0" y="${titleH}" width="${EXPORT_W}" height="${EXPORT_H}" href="${png}" xlink:href="${png}"/>\n` +
+      `</svg>\n`;
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${base}.svg`);
+    return toast(`ดาวน์โหลด ${base}.svg แล้ว`);
+  }
+}
+
+// One long-format CSV of every plot with results: plot, chart, label, series, value.
+function exportAllCsv() {
+  const ids = cardPlotIds().filter(id => id in store.processedPlots);
+  if (!ids.length) return toast('ยังไม่มีผลลัพธ์');
+
+  const rows = [['แปลง', 'กราฟ', 'ป้ายกำกับ', 'ชุดข้อมูล', 'ค่า']];
+  ids.forEach(id => {
+    ['histogram', 'line', 'doughnut'].forEach(type => {
+      const table = chartTable(type, id);
+      if (!table) return;
+      table.rows.forEach(r => {
+        for (let c = 1; c < table.header.length; c++) {
+          if (r[c] === '' || r[c] === undefined) continue;
+          rows.push([`แปลง ${id}`, CHART_TITLES[type], r[0], table.header[c], r[c]]);
+        }
       });
     });
   });
+
+  const filename = `baka_plots_${ids.join('-')}_all.csv`;
+  downloadBlob(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }), filename);
+  toast(`ดาวน์โหลดข้อมูล ${ids.length} แปลง (${filename}) แล้ว`);
 }

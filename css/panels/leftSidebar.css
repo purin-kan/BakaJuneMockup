@@ -1,3 +1,51 @@
 /* Styles owned by the Left Sidebar panel.
    Prefer Tailwind utility classes inside js/panels/leftSidebar.js. Use this file only for custom
    CSS that Tailwind can't express. This file is yours — no other panel-owner should edit it. */
+
+/* Date pickers: keep the native calendar icon small so dd/mm/yyyy fits in a 325px sidebar. */
+#panel-leftSidebar .ls-date::-webkit-calendar-picker-indicator {
+  width: 12px;
+  height: 12px;
+  margin-left: 2px;
+  cursor: pointer;
+}
+#panel-leftSidebar .ls-date.ls-invalid {
+  border-color: #ef4444;
+  background-color: #fef2f2;
+}
+
+/* Cloud % input: hide spin buttons to save width. */
+#panel-leftSidebar .ls-cloud::-webkit-outer-spin-button,
+#panel-leftSidebar .ls-cloud::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+#panel-leftSidebar .ls-cloud {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Auto / manual source badge next to the cloud value. */
+#panel-leftSidebar .ls-badge {
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+#panel-leftSidebar .ls-badge-auto {
+  color: #2d7a3a;
+  background-color: #ecfdf3;
+  border-color: #bbe5c6;
+}
+#panel-leftSidebar .ls-badge-manual {
+  color: #b45309;
+  background-color: #fffbeb;
+  border-color: #fcd34d;
+}
+
+/* Start button hover (inline background color can't use Tailwind hover:). */
+#panel-leftSidebar #btn-start-process:not(:disabled):hover {
+  filter: brightness(1.1);
+}

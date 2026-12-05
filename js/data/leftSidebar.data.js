@@ -2,8 +2,44 @@
 // Edit this file freely if you own leftSidebar. Keep the exported names stable (data.js re-exports them).
 
 export const presets = {
+  // Legacy preset lists (no longer rendered as <select>s; kept so the export shape stays stable).
   dates: ['04-Jan-2020', '04-Jan-2021', '04-Jan-2022', '03-Jan-2025'],
-  cloudCovers: ['20', '38', '65', '85']
+  cloudCovers: ['20', '38', '65', '85'],
+
+  // Smart Cloud Cover: automatic cloud % by month of the selected date (index 0 = January).
+  // Thai seasons: cool Nov–Feb → low (20–30), hot Mar–Apr → ~35–40, rainy May–Oct → high (60–85).
+  cloudByMonth: [25, 30, 35, 40, 60, 70, 80, 85, 85, 65, 30, 20],
+  // Thai season label per month (shown next to the auto value).
+  seasonByMonth: ['หนาว', 'หนาว', 'ร้อน', 'ร้อน', 'ฝน', 'ฝน', 'ฝน', 'ฝน', 'ฝน', 'ฝน', 'หนาว', 'หนาว'],
+  // "ค่ามาตรฐาน" fallback when no date has been chosen yet.
+  defaultCloud: 38,
+
+  // Analysis function grid (section 3). Each group label is passed as `group` in func:select.
+  functionGroups: [
+    { label: 'ข้อมูล', rows: [
+      ['วิเคราะห์', 'อุณหภูมิ', 'ความชื้นในดิน'],
+      ['เนื้อดิน', 'สถิติน้ำฝน', 'อนุกรมเวลา'],
+      ['เทียบฤดูกาล'],
+    ]},
+    { label: 'ปัญหา', rows: [
+      ['แต่งหน้าอ้อย', 'ความเครียด', 'ไฟไหม้'],
+    ]},
+    { label: 'ผลผลิต', rows: [
+      ['ผลผลิตอ้อย', 'ติดตามผล'],
+    ]},
+  ],
+
+  // Quick row ("ฟังก์ชันที่ใช้บ่อย").
+  frequentFunctions: ['บาก้าอินเด็กซ์', 'รายวัน', 'เปรียบเทียบ', 'วิเคราะห์', 'แต่งหน้าอ้อย', 'ผลผลิตอ้อย'],
+
+  // Hint line under the drawing tools, keyed by active tool ('' = no tool).
+  toolHints: {
+    '': 'เลือกเครื่องมือเพื่อวาดหรือแก้ไขรูปแปลงบนแผนที่',
+    'วาด': 'คลิกบนแผนที่เพื่อวางจุด ดับเบิลคลิกเพื่อจบ',
+    'วาดอัตโนมัติ': 'คลิกในแปลงบนแผนที่ 1 ครั้ง ระบบจะตรวจจับขอบเขตให้',
+    'ขยับ': 'ลากรูปแปลงเพื่อย้าย',
+    'ลบ': 'คลิกรูปแปลงเพื่อลบ'
+  }
 };
 
 export const functionDescriptions = {

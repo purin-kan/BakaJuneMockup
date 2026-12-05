@@ -1,3 +1,47 @@
 /* Styles owned by the Map Overlays module.
    Most overlay styling is set as SVG attributes inside js/map/overlays.js. Use this file only for
    custom CSS that can't go there. This file is yours — no other panel-owner should edit it. */
+
+/* Drawn shapes: transitions for hover feedback. The active tool is mirrored on
+   <svg id="map-overlays" data-ov-mode="draw|auto|move|delete">. */
+#map-overlays .ov-shape-poly {
+  transition: fill 120ms ease, stroke 120ms ease, stroke-width 120ms ease;
+}
+
+/* ขยับ (move) */
+#map-overlays[data-ov-mode="move"] .ov-shape { cursor: move; }
+#map-overlays[data-ov-mode="move"] .ov-shape:hover .ov-shape-poly,
+#map-overlays .ov-shape.ov-dragging .ov-shape-poly {
+  fill: rgba(34, 197, 94, 0.45);
+  stroke: #16a34a;
+  stroke-width: 0.8;
+}
+#map-overlays .ov-shape.ov-dragging { cursor: grabbing; }
+
+/* ลบ (delete) */
+#map-overlays[data-ov-mode="delete"] .ov-shape { cursor: pointer; }
+#map-overlays[data-ov-mode="delete"] .ov-shape:hover .ov-shape-poly {
+  fill: rgba(239, 68, 68, 0.4);
+  stroke: #ef4444;
+  stroke-width: 0.8;
+}
+
+/* Freshly placed shape: short pulse so it is noticeable. */
+@keyframes ov-shape-appear {
+  0%   { opacity: 0; }
+  40%  { opacity: 1; }
+  70%  { opacity: 0.6; }
+  100% { opacity: 1; }
+}
+#map-overlays .ov-shape-new { animation: ov-shape-appear 700ms ease-out; }
+
+/* Selection view (no tool active): the svg itself ignores the pointer, but plots stay clickable
+   so a click selects / deselects them. */
+#map-overlays:not([data-ov-mode]) .ov-plot-poly,
+#map-overlays:not([data-ov-mode]) .ov-shape-poly {
+  pointer-events: visiblePainted;
+  cursor: pointer;
+}
+#map-overlays .ov-plot-poly { transition: fill 120ms ease, stroke 120ms ease; }
+#map-overlays:not([data-ov-mode]) .ov-plot:hover .ov-plot-poly,
+#map-overlays:not([data-ov-mode]) .ov-shape:hover .ov-shape-poly { stroke-width: 0.8; }

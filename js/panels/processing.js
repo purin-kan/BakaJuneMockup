@@ -14,7 +14,13 @@ class ProcessingPanel {
   render() {
     this.el.innerHTML = `
       <div class="bg-white rounded-xl shadow-xl p-6 w-80 flex flex-col items-center">
-        <h3 class="text-lg font-medium text-gray-800 mb-4">กำลังประมวลผล</h3>
+        <div class="flex items-center gap-3 mb-4">
+          <svg id="processing-spinner" class="animate-spin h-6 w-6 text-green-600" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" opacity="0.25"></circle>
+            <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path>
+          </svg>
+          <h3 class="text-lg font-medium text-gray-800">กำลังประมวลผล</h3>
+        </div>
         <div class="w-full bg-gray-200 rounded-full h-2.5 mb-6 overflow-hidden">
           <div id="processing-bar" class="bg-green-500 h-full w-0 rounded-full"></div>
         </div>

@@ -1,15 +1,57 @@
 import { FAKE_DATA } from '../data.js';
 import { bus, store, AppState } from '../state.js';
 
+// ---------------------------------------------------------------------------
+// Helpers (pure, no DOM)
+// ---------------------------------------------------------------------------
+const PRESET_PLOT_IDS = [1, 2, 3];
+// Preset plots plus every plot the user has drawn on the map (store.drawnPlots, kept by state.js).
+const allPlotIds = () => [...PRESET_PLOT_IDS, ...Object.keys(store.drawnPlots || {}).map(Number).sort((a, b) => a - b)];
+const MODE_TOOLS = ['วาด', 'วาดอัตโนมัติ', 'ขยับ', 'ลบ'];
+const UNDO_TOOL = 'ย้อนจุด';
+
+const pad2 = n => String(n).padStart(2, '0');
+
+// Local-time YYYY-MM-DD (avoids the UTC shift of toISOString()).
+function formatDate(d) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function parseDate(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str || '');
+  return m ? { y: +m[1], m: +m[2], d: +m[3] } : null;
+}
+
+// Shift a YYYY-MM-DD string by whole years; 29 Feb falls back to 28 Feb in non-leap years.
+function addYears(str, years) {
+  const p = parseDate(str);
+  if (!p) return '';
+  const y = p.y + years;
+  const lastDay = new Date(y, p.m, 0).getDate();
+  return `${y}-${pad2(p.m)}-${pad2(Math.min(p.d, lastDay))}`;
+}
+
+function funcGroupOf(key) {
+  const g = FAKE_DATA.presets.functionGroups.find(grp => grp.rows.some(row => row.includes(key)));
+  return g ? g.label : 'ใช้บ่อย';
+}
+
+const SELECTED = ['ring-2', 'ring-green-500', 'bg-green-50'];
+
 export function initLeftSidebar() {
   const container = document.getElementById('panel-leftSidebar');
   if (!container) return;
+
+  const { functionGroups, frequentFunctions, toolHints } = FAKE_DATA.presets;
+
+  const funcBtn = (fn, group, extra = '') => `
+    <button class="func-btn flex-1 py-1 bg-white border ${extra} rounded text-xs hover:bg-green-50" data-func="${fn}" data-group="${group}">${fn}</button>`;
 
   container.innerHTML = `
     <div id="left-sidebar-content" class="bg-white shadow-xl flex flex-col z-50 relative transition-all duration-300" style="width: 325px; height: calc(100vh - 70px);">
 
       <!-- Title + Description + Collapse (always visible) -->
-      <div class="px-3 pt-3 pb-2 flex justify-between items-start shrink-0 border-b border-gray-200">
+      <div id="left-sidebar-title" class="px-3 pt-3 pb-2 flex justify-between items-start shrink-0 border-b border-gray-200">
         <div class="flex-1 pr-2">
           <div class="text-blue-500 font-bold text-lg leading-tight cursor-pointer hover:underline">SugarCane@2025.12.30</div>
           <div class="text-xs text-gray-900 mt-1 leading-snug">ค่าดัชนีบ่งบอกการเจริญเติบโตอ้อยโรงงานรายแปลงเพาะปลูก ตามระยะเวลาที่กำหนด</div>
@@ -17,28 +59,42 @@ export function initLeftSidebar() {
         <button id="btn-collapse" class="text-xs border border-gray-300 px-2 py-0.5 rounded text-gray-600 hover:bg-gray-100 shrink-0 mt-1">ย่อ</button>
       </div>
 
+      <!-- System tools: separate from the analysis functions, and outside the scroll body so
+           ยกเลิก stays usable while the body is disabled during processing. -->
+      <div id="left-sidebar-systools" class="px-3 py-1.5 flex items-center gap-1 shrink-0 bg-gray-50 border-b border-gray-200">
+        <span class="text-[11px] text-gray-500 shrink-0 mr-1">เครื่องมือระบบ :</span>
+        <button id="btn-zoom-plots" class="flex-1 py-0.5 bg-white border border-gray-300 rounded text-xs hover:bg-gray-100 text-gray-800">กลับไปที่แปลง</button>
+        <button id="btn-cancel" class="flex-1 py-0.5 bg-white border border-gray-300 rounded text-xs hover:bg-red-50 text-red-600 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white" disabled>ยกเลิก</button>
+      </div>
+
       <!-- Scrollable body -->
       <div class="flex-1 overflow-y-auto" id="left-sidebar-body">
 
-        <!-- Date row -->
-        <div class="px-3 py-2 flex items-center gap-1 text-xs text-gray-700 border-t border-gray-200">
-          <span class="shrink-0">วันที่ :</span>
-          <select id="select-start-date" class="border border-gray-300 rounded px-1 py-0.5 text-xs flex-1 min-w-0">
-            <option value="">เลือก</option>
-            ${FAKE_DATA.presets.dates.map(d => `<option value="${d}">${d}</option>`).join('')}
-          </select>
-          <span class="shrink-0">ถึงวันที่ :</span>
-          <select id="select-end-date" class="border border-gray-300 rounded px-1 py-0.5 text-xs flex-1 min-w-0">
-            <option value="">เลือก</option>
-            ${FAKE_DATA.presets.dates.map(d => `<option value="${d}">${d}</option>`).join('')}
-          </select>
+        <!-- Date row (smart defaults) -->
+        <div class="px-3 py-2 text-xs text-gray-700">
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex flex-col gap-0.5 min-w-0">
+              <span>วันที่ :</span>
+              <input type="date" id="input-start-date" class="ls-date border border-gray-300 rounded px-1 py-0.5 text-xs w-full min-w-0" />
+            </label>
+            <label class="flex flex-col gap-0.5 min-w-0">
+              <span>ถึงวันที่ :</span>
+              <input type="date" id="input-end-date" class="ls-date border border-gray-300 rounded px-1 py-0.5 text-xs w-full min-w-0" />
+            </label>
+          </div>
+          <div id="date-hint" class="text-[10px] text-gray-400 mt-1 leading-snug">เลือกวันใดวันหนึ่ง ระบบจะเติมอีกช่องให้ห่างกัน 1 ปี</div>
         </div>
 
-        <!-- Cloud cover row -->
-        <div class="px-3 py-2 flex items-center gap-2 text-xs text-gray-700 border-t border-b border-gray-200">
-          <span class="shrink-0">เมฆปกคลุมท้องฟ้า :</span>
-          <button id="btn-cloud-default" class="border border-gray-300 rounded px-3 py-0.5 text-xs hover:bg-gray-50">ค่ามาตรฐาน</button>
-          <span id="cloud-value-display" class="text-gray-400"></span>
+        <!-- Cloud cover row (auto from season, manual override) -->
+        <div class="px-3 py-2 text-xs text-gray-700 border-t border-b border-gray-200">
+          <div class="flex items-center gap-1.5">
+            <span class="shrink-0">เมฆปกคลุม :</span>
+            <input type="number" id="input-cloud" min="0" max="100" step="1" placeholder="-" class="ls-cloud border border-gray-300 rounded px-1 py-0.5 text-xs w-12 text-right" />
+            <span>%</span>
+            <span id="cloud-badge" class="ls-badge ls-badge-auto">อัตโนมัติ</span>
+            <button id="btn-cloud-default" class="ml-auto border border-gray-300 rounded px-2 py-0.5 text-xs hover:bg-gray-50 shrink-0" title="คืนค่าอัตโนมัติตามฤดูกาล">ค่ามาตรฐาน</button>
+          </div>
+          <div id="cloud-hint" class="text-[10px] text-gray-400 mt-1 leading-snug">คำนวณอัตโนมัติจากฤดูกาลของวันที่ที่เลือก</div>
         </div>
 
         <!-- Section 1: วาดเส้นขอบเขต -->
@@ -47,11 +103,17 @@ export function initLeftSidebar() {
             <span class="text-xs font-bold text-gray-800">1.วาดเส้นขอบเขตพื้นที่แปลง</span>
             <button class="sec-toggle text-xs border border-gray-300 px-2 py-0.5 rounded text-gray-500 hover:bg-gray-200 bg-white" data-target="sec1-body">ย่อ</button>
           </div>
-          <div id="sec1-body" class="bg-gray-100 px-2 pt-2 pb-1">
-            <div class="flex gap-1 mb-1">
-              <button class="tool-btn flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-gray-50" data-tool="วาด">✍ วาด</button>
-              <button class="tool-btn flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-gray-50" data-tool="มือ">🖐 มือ</button>
+          <div id="sec1-body" class="bg-gray-100 px-2 pt-2 pb-1.5">
+            <div class="grid grid-cols-6 gap-1 mb-1">
+              <!-- Labels follow the UX report 3c (วาด, ขยับแปลง, ลบแปลง, ย้อนกลับ, อัตโนมัติ).
+                   data-tool values are the bus ids from js/state.js and stay unchanged. -->
+              <button class="tool-btn col-span-2 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-gray-50" data-tool="วาด" title="วาดรูปแปลงทีละจุด">✍ วาด</button>
+              <button class="tool-btn col-span-2 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-gray-50" data-tool="ขยับ" title="ย้ายรูปแปลง">🖐 ขยับแปลง</button>
+              <button class="tool-btn col-span-2 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-gray-50" data-tool="ลบ" title="ลบรูปแปลง"><span class="text-red-600">✕</span> ลบแปลง</button>
+              <button class="tool-btn col-span-3 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-gray-50" data-tool="ย้อนจุด" title="ลบจุดล่าสุดของรูปที่กำลังวาด">↩ ย้อนกลับ</button>
+              <button class="tool-btn col-span-3 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-gray-50" data-tool="วาดอัตโนมัติ" title="คลิกครั้งเดียวให้ระบบตรวจจับขอบเขตแปลง">🪄 อัตโนมัติ</button>
             </div>
+            <div id="tool-hint" class="text-[11px] text-gray-500 leading-snug">${toolHints['']}</div>
           </div>
         </div>
 
@@ -63,68 +125,49 @@ export function initLeftSidebar() {
           </div>
           <div id="sec2-body" class="bg-gray-100 px-2 pt-2 pb-1">
             <label class="flex items-center gap-2 text-xs cursor-pointer mb-1">
-              <input type="checkbox" id="check-all-plots" ${[1,2,3].every(id => store.selectedPlots[id]) ? 'checked' : ''} />
+              <input type="checkbox" id="check-all-plots" />
               <span>เลือกทั้งหมด</span>
             </label>
-            ${[1, 2, 3].map(id => `
-              <label class="flex items-center gap-2 text-xs cursor-pointer bg-white border border-gray-200 rounded px-2 py-1 mb-1">
-                <input type="checkbox" class="plot-check" value="${id}" ${store.selectedPlots[id] ? 'checked' : ''} />
-                <span>แปลง ${id}</span>
-              </label>
-            `).join('')}
+            <div id="plot-list"></div>
           </div>
         </div>
 
-        <!-- Section 3: ประมวลผล -->
+        <!-- Section 3: เลือกการวิเคราะห์ -->
         <div class="m-2 border border-gray-200 rounded overflow-hidden">
           <div class="px-2 py-1.5 bg-white flex justify-between items-center">
-            <span class="text-xs font-bold text-gray-800">3.ประมวลผล</span>
+            <span class="text-xs font-bold text-gray-800">3.เลือกการวิเคราะห์</span>
             <button class="sec-toggle text-xs border border-gray-300 px-2 py-0.5 rounded text-gray-500 hover:bg-gray-200 bg-white" data-target="sec3-body">ย่อ</button>
           </div>
-          <div id="sec3-body" class="bg-gray-100 px-2 pt-2 pb-1">
-            <div class="flex gap-1 mb-2">
-              <button id="btn-process" class="flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-green-50 font-semibold text-gray-800">กลับไปที่แปลง</button>
-              <button id="btn-cancel" class="flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-red-50 text-red-600 font-semibold">ยกเลิก</button>
-            </div>
+          <div id="sec3-body" class="bg-gray-100 px-2 pt-2 pb-2">
             <div class="font-bold text-xs text-gray-700 mb-1">ฟังก์ชันที่ใช้บ่อย</div>
             <div class="flex gap-1 mb-1">
-              <button class="func-btn flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-green-50" data-func="บาก้าอินเด็กซ์">บาก้าอินเด็กซ์</button>
-              <button class="func-btn flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-green-50" data-func="รายวัน">รายวัน</button>
-              <button class="func-btn flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-green-50" data-func="เปรียบเทียบ">เปรียบเทียบ</button>
+              ${frequentFunctions.slice(0, 3).map(fn => funcBtn(fn, funcGroupOf(fn), 'border-gray-300')).join('')}
             </div>
             <div class="flex gap-1 mb-2">
-              <button class="func-btn flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-green-50" data-func="วิเคราะห์">วิเคราะห์</button>
-              <button class="func-btn flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-green-50" data-func="แต่งหน้าอ้อย">แต่งหน้าอ้อย</button>
-              <button class="func-btn flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-green-50" data-func="ผลผลิตอ้อย">ผลผลิตอ้อย</button>
+              ${frequentFunctions.slice(3).map(fn => funcBtn(fn, funcGroupOf(fn), 'border-gray-300')).join('')}
             </div>
 
-            ${[
-              { label: 'ข้อมูล', rows: [
-                ['วิเคราะห์', 'อุณหภูมิ', 'ความชื้นในดิน'],
-                ['เนื้อดิน', 'สถิติน้ำฝน', 'อนุกรมเวลา'],
-                ['เทียบฤดูกาล'],
-              ]},
-              { label: 'ปัญหา', rows: [
-                ['แต่งหน้าอ้อย', 'ความเครียด', 'ไฟไหม้'],
-              ]},
-              { label: 'ผลผลิต', rows: [
-                ['ผลผลิตอ้อย', 'ติดตามผล'],
-              ]},
-            ].map(cat => `
+            ${functionGroups.map(cat => `
               <div class="text-[11px] font-bold text-gray-600 mb-0.5 mt-2">${cat.label}</div>
               ${cat.rows.map(row => `
                 <div class="flex gap-1 mb-1">
-                  ${row.map(fn => `
-                    <button class="func-btn flex-1 py-1 bg-white border border-gray-200 rounded text-xs hover:bg-green-50" data-func="${fn}">${fn}</button>
-                  `).join('')}
+                  ${row.map(fn => funcBtn(fn, cat.label, 'border-gray-200')).join('')}
                 </div>
               `).join('')}
             `).join('')}
-            <div class="flex gap-1 mb-1 mt-2">
-              <button class="flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-gray-50">เมนู</button>
-              <button id="btn-process" class="flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-green-50 font-semibold">แปลงอ้อย</button>
-              <button id="btn-cancel" class="flex-1 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-red-50 text-red-600">ยกเลิก</button>
+
+            <!-- Description of the selected function -->
+            <div id="func-desc-box" class="hidden mt-3 bg-white border border-green-200 border-l-4 rounded px-2 py-1.5" style="border-left-color: #2d7a3a;">
+              <div class="flex items-baseline gap-1">
+                <span id="func-desc-name" class="text-xs font-bold" style="color: #2d7a3a;"></span>
+                <span id="func-desc-group" class="text-[10px] text-gray-400"></span>
+              </div>
+              <div id="func-desc-text" class="text-[11px] text-gray-700 leading-snug mt-0.5"></div>
             </div>
+
+            <!-- Explicit start -->
+            <button id="btn-start-process" class="w-full mt-2 py-1.5 rounded text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50" style="background-color: #2d7a3a;" disabled>▶ เริ่มประมวลผล</button>
+            <div id="start-hint" class="text-[10px] text-gray-500 mt-1 text-center leading-snug"></div>
           </div>
         </div>
 
@@ -140,28 +183,47 @@ export function initLeftSidebar() {
   `;
 
   // References
+  const sidebarContent = document.getElementById('left-sidebar-content');
+  const titleBlock = document.getElementById('left-sidebar-title');
+  const sysTools = document.getElementById('left-sidebar-systools');
   const leftSidebarBody = document.getElementById('left-sidebar-body');
   const btnCollapse = document.getElementById('btn-collapse');
-  const selectStart = document.getElementById('select-start-date');
-  const selectEnd = document.getElementById('select-end-date');
+  const inputStart = document.getElementById('input-start-date');
+  const inputEnd = document.getElementById('input-end-date');
+  const dateHint = document.getElementById('date-hint');
+  const inputCloud = document.getElementById('input-cloud');
+  const cloudBadge = document.getElementById('cloud-badge');
+  const cloudHint = document.getElementById('cloud-hint');
   const btnCloudDefault = document.getElementById('btn-cloud-default');
-  const cloudDisplay = document.getElementById('cloud-value-display');
-  const toolBtns = document.querySelectorAll('.tool-btn');
+  const toolBtns = container.querySelectorAll('.tool-btn');
+  const toolHint = document.getElementById('tool-hint');
   const checkAllPlots = document.getElementById('check-all-plots');
-  const plotChecks = document.querySelectorAll('.plot-check');
-  const funcBtns = document.querySelectorAll('.func-btn');
+  const plotList = document.getElementById('plot-list');
+  const plotChecks = () => Array.from(plotList.querySelectorAll('.plot-check'));
+  const funcBtns = container.querySelectorAll('.func-btn');
+  const descBox = document.getElementById('func-desc-box');
+  const descName = document.getElementById('func-desc-name');
+  const descGroup = document.getElementById('func-desc-group');
+  const descText = document.getElementById('func-desc-text');
+  const btnStart = document.getElementById('btn-start-process');
+  const startHint = document.getElementById('start-hint');
+  const btnZoom = document.getElementById('btn-zoom-plots');
   const btnCancel = document.getElementById('btn-cancel');
 
-  // Collapse: hide body, keep title visible, make bg transparent
+  // -------------------------------------------------------------------------
+  // Collapse: hide body + system tools, keep title visible, make bg transparent
+  // -------------------------------------------------------------------------
+  // The body's `hidden` class is the single source of truth for collapsed state: the dev
+  // toolbar (All Hide / Home) toggles only #left-sidebar-body, so a MutationObserver keeps the
+  // system-tools row, styling and button label in step with it.
   let collapsed = false;
-  const sidebarContent = document.getElementById('left-sidebar-content');
-  const titleBlock = sidebarContent.querySelector('.shrink-0');
   const googleLogo = document.getElementById('google-logo');
   const legendPanel = document.getElementById('panel-legend');
-  btnCollapse.addEventListener('click', () => {
-    collapsed = !collapsed;
+  function applyCollapsed(next) {
+    collapsed = next;
+    leftSidebarBody.classList.toggle('hidden', collapsed);
+    sysTools.classList.toggle('hidden', collapsed);
     if (collapsed) {
-      leftSidebarBody.classList.add('hidden');
       sidebarContent.style.background = 'transparent';
       sidebarContent.style.boxShadow = 'none';
       titleBlock.style.background = 'rgba(255,255,255,1)';
@@ -170,7 +232,6 @@ export function initLeftSidebar() {
       if (legendPanel) legendPanel.style.left = '8px';
       btnCollapse.textContent = 'ขยาย';
     } else {
-      leftSidebarBody.classList.remove('hidden');
       sidebarContent.style.background = '';
       sidebarContent.style.boxShadow = '';
       titleBlock.style.background = '';
@@ -179,10 +240,19 @@ export function initLeftSidebar() {
       if (legendPanel) legendPanel.style.left = '333px';
       btnCollapse.textContent = 'ย่อ';
     }
+  }
+  btnCollapse.addEventListener('click', () => {
+    applyCollapsed(!leftSidebarBody.classList.contains('hidden'));
   });
+  new MutationObserver(() => {
+    const bodyHidden = leftSidebarBody.classList.contains('hidden');
+    if (bodyHidden !== collapsed || sysTools.classList.contains('hidden') !== bodyHidden) {
+      applyCollapsed(bodyHidden);
+    }
+  }).observe(leftSidebarBody, { attributes: true, attributeFilter: ['class'] });
 
   // Section collapse toggles
-  document.querySelectorAll('.sec-toggle').forEach(btn => {
+  container.querySelectorAll('.sec-toggle').forEach(btn => {
     btn.addEventListener('click', () => {
       const target = document.getElementById(btn.dataset.target);
       if (!target) return;
@@ -192,105 +262,294 @@ export function initLeftSidebar() {
     });
   });
 
-  // Cloud default button
-  btnCloudDefault.addEventListener('click', () => {
-    const defaultCloud = '38';
-    cloudDisplay.textContent = defaultCloud + '%';
-    bus.emit('cloud:auto', { value: defaultCloud });
-  });
+  // -------------------------------------------------------------------------
+  // 1. Smart Date Defaults
+  //    The DOM inputs are the source of truth here. Programmatic `.value = x` never fires
+  //    input/change events, and this panel does not listen to date:change itself, so there
+  //    is no emit loop to guard against.
+  // -------------------------------------------------------------------------
+  const dateInputs = { start: inputStart, end: inputEnd };
+  const userSet = { start: false, end: false };   // fields the user set by hand
 
-  // Date selects
-  let isAutoFilling = false;
-  selectStart.addEventListener('change', (e) => {
-    if (!isAutoFilling) bus.emit('date:change', { which: 'start', value: e.target.value });
-  });
-  selectEnd.addEventListener('change', (e) => {
-    if (!isAutoFilling) bus.emit('date:change', { which: 'end', value: e.target.value });
-  });
+  function setDate(which, value) {
+    if (dateInputs[which].value === value) return false;
+    dateInputs[which].value = value;
+    bus.emit('date:change', { which, value });
+    return true;
+  }
 
-  bus.on('date:change', ({ which, value }) => {
-    if (!value || isAutoFilling) return;
-    isAutoFilling = true;
-    const idx = FAKE_DATA.presets.dates.indexOf(value);
-    if (idx !== -1) {
-      const cloud = FAKE_DATA.presets.cloudCovers[idx];
-      if (cloud) {
-        cloudDisplay.textContent = cloud + '%';
-        bus.emit('cloud:auto', { value: cloud });
-      }
-      const otherWhich = which === 'start' ? 'end' : 'start';
-      const otherSelect = otherWhich === 'start' ? selectStart : selectEnd;
-      if (!otherSelect.value) {
-        let otherIdx = which === 'start' ? idx + 1 : idx - 1;
-        if (otherIdx >= FAKE_DATA.presets.dates.length) otherIdx = idx;
-        if (otherIdx < 0) otherIdx = 0;
-        const otherVal = FAKE_DATA.presets.dates[otherIdx];
-        otherSelect.value = otherVal;
-        setTimeout(() => bus.emit('date:change', { which: otherWhich, value: otherVal }), 0);
-      }
+  function validateRange() {
+    const s = inputStart.value, e = inputEnd.value;
+    const bad = s && e && s > e;
+    [inputStart, inputEnd].forEach(el => el.classList.toggle('ls-invalid', !!bad));
+    if (bad) {
+      dateHint.textContent = 'วันที่เริ่มต้นอยู่หลังวันที่สิ้นสุด กรุณาตรวจสอบ';
+      dateHint.className = 'text-[10px] text-red-500 mt-1 leading-snug';
+    } else {
+      dateHint.textContent = (userSet.start || userSet.end)
+        ? 'ช่องที่กำหนดเองจะไม่ถูกเปลี่ยนอัตโนมัติ'
+        : 'เลือกวันใดวันหนึ่ง ระบบจะเติมอีกช่องให้ห่างกัน 1 ปี';
+      dateHint.className = 'text-[10px] text-gray-400 mt-1 leading-snug';
     }
-    isAutoFilling = false;
+  }
+
+  function onUserDate(which) {
+    const value = dateInputs[which].value;          // '' when cleared
+    userSet[which] = !!value;
+    bus.emit('date:change', { which, value });
+    if (value) {
+      const other = which === 'start' ? 'end' : 'start';
+      if (!userSet[other]) setDate(other, addYears(value, which === 'start' ? 1 : -1));
+    }
+    validateRange();
+    recomputeAutoCloud();
+  }
+
+  inputStart.addEventListener('change', () => onUserDate('start'));
+  inputEnd.addEventListener('change', () => onUserDate('end'));
+
+  bus.on('draw:complete', () => {
+    let changed = false;
+    if (!userSet.end) changed = setDate('end', formatDate(new Date())) || changed;
+    if (!userSet.start && inputEnd.value) changed = setDate('start', addYears(inputEnd.value, -1)) || changed;
+    if (!changed) return;
+    validateRange();
+    recomputeAutoCloud();
+    bus.emit('toast', { message: 'เติมช่วงวันที่ให้อัตโนมัติ: ย้อนหลัง 1 ปีถึงวันนี้ (แก้ไขได้)', ms: 3500 });
   });
 
-  bus.on('cloud:auto', ({ value }) => {
-    cloudDisplay.textContent = value + '%';
+  // -------------------------------------------------------------------------
+  // 2. Smart Cloud Cover with Manual Override
+  // -------------------------------------------------------------------------
+  let cloudManual = store.cloudSource === 'manual';
+
+  // `provisional` shows the manual badge while typing without committing manual mode.
+  function renderCloudBadge(provisional = false) {
+    const manual = cloudManual || provisional;
+    cloudBadge.textContent = manual ? 'กำหนดเอง' : 'อัตโนมัติ';
+    cloudBadge.classList.toggle('ls-badge-auto', !manual);
+    cloudBadge.classList.toggle('ls-badge-manual', manual);
+  }
+
+  function autoCloudFor() {
+    const endRef = parseDate(inputEnd.value);
+    const ref = endRef || parseDate(inputStart.value);
+    if (!ref) return { value: String(FAKE_DATA.presets.defaultCloud), season: '', source: '' };
+    const i = ref.m - 1;
+    return {
+      value: String(FAKE_DATA.presets.cloudByMonth[i]),
+      season: FAKE_DATA.presets.seasonByMonth[i],
+      source: endRef ? 'เดือนของวันที่สิ้นสุด' : 'เดือนของวันที่เริ่มต้น',
+    };
+  }
+
+  // Emits cloud:auto from the current dates (store ignores it while manual). Only touches the
+  // input when not in manual mode, so an auto value never overwrites the user's number.
+  function recomputeAutoCloud({ force = false } = {}) {
+    if (!force && !inputStart.value && !inputEnd.value) return;
+    const { value, season, source } = autoCloudFor();
+    bus.emit('cloud:auto', { value });
+    if (cloudManual) return;
+    inputCloud.value = value;
+    cloudHint.textContent = season
+      ? `อัตโนมัติจากฤดู${season} (${source})`
+      : 'ค่ามาตรฐาน (ยังไม่ได้เลือกวันที่)';
+  }
+
+  // Typing only shows a provisional badge; manual mode is committed in the 'change' handler.
+  // If the field is left without a change event (e.g. the same value retyped), blur restores
+  // the badge from the committed state so the UI never claims manual while the store is auto.
+  inputCloud.addEventListener('input', () => {
+    renderCloudBadge(inputCloud.value !== '');
+  });
+  inputCloud.addEventListener('blur', () => {
+    renderCloudBadge();
   });
 
-  // Tool buttons
+  inputCloud.addEventListener('change', () => {
+    if (inputCloud.value === '') { resetCloudToAuto(); return; }
+    const v = Math.max(0, Math.min(100, Math.round(Number(inputCloud.value) || 0)));
+    inputCloud.value = String(v);
+    cloudManual = true;
+    renderCloudBadge();
+    cloudHint.textContent = 'กำหนดเอง: ค่าอัตโนมัติจะไม่ทับค่านี้ กด ค่ามาตรฐาน เพื่อคืนค่า';
+    bus.emit('cloud:manual', { value: String(v) });
+  });
+
+  function resetCloudToAuto() {
+    cloudManual = false;
+    renderCloudBadge();
+    bus.emit('cloud:manual', { value: '' });
+    recomputeAutoCloud({ force: true });
+  }
+
+  btnCloudDefault.addEventListener('click', resetCloudToAuto);
+
+  // Keep the UI in sync if another module changes the cloud source/value.
+  bus.on('cloud:manual', ({ value }) => {
+    const manual = !(value === '' || value === null || value === undefined);
+    if (manual) inputCloud.value = String(value);
+    if (manual !== cloudManual) { cloudManual = manual; renderCloudBadge(); }
+  });
+
+  renderCloudBadge();
+
+  // -------------------------------------------------------------------------
+  // 3. Drawing tools
+  // -------------------------------------------------------------------------
+  let activeMode = MODE_TOOLS.includes(store.activeTool) ? store.activeTool : null;
+
+  function renderTools() {
+    toolBtns.forEach(b => SELECTED.forEach(c => b.classList.toggle(c, b.dataset.tool === activeMode)));
+    toolHint.textContent = toolHints[activeMode || ''] || toolHints[''];
+  }
+
   toolBtns.forEach(btn => {
     btn.addEventListener('click', () => {
-      toolBtns.forEach(b => b.classList.remove('ring-2', 'ring-green-500', 'bg-green-50'));
-      btn.classList.add('ring-2', 'ring-green-500', 'bg-green-50');
-      bus.emit('tool:select', { tool: btn.dataset.tool });
+      const tool = btn.dataset.tool;
+      if (tool === UNDO_TOOL) {
+        // One-shot action: fire it, then restore the mode so store.activeTool stays a mode.
+        bus.emit('tool:select', { tool: UNDO_TOOL });
+        bus.emit('tool:select', { tool: activeMode });
+        return;
+      }
+      bus.emit('tool:select', { tool: activeMode === tool ? null : tool });
     });
   });
 
+  // The highlight follows the bus, so a tool reset from elsewhere (e.g. the map) is reflected too.
+  bus.on('tool:select', ({ tool }) => {
+    if (tool === UNDO_TOOL) return;
+    activeMode = MODE_TOOLS.includes(tool) ? tool : null;
+    renderTools();
+  });
+
+  renderTools();
+
+  // -------------------------------------------------------------------------
   // Plot checkboxes
+  // -------------------------------------------------------------------------
+  // The list is re-rendered whenever a plot is drawn or deleted on the map. Drawn plots are tagged
+  // วาดเอง / วาดอัตโนมัติ and are selected by default (state.js selects them on draw:complete).
+  function renderPlotList() {
+    plotList.innerHTML = allPlotIds().map(id => {
+      const drawn = store.drawnPlots && store.drawnPlots[id];
+      const tag = drawn
+        ? `<span class="ml-auto text-[10px] px-1.5 rounded ${drawn.auto ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-green-50 text-green-700 border border-green-200'}">${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'}</span>`
+        : '';
+      return `
+        <label class="flex items-center gap-2 text-xs cursor-pointer bg-white border border-gray-200 rounded px-2 py-1 mb-1">
+          <input type="checkbox" class="plot-check" value="${id}" ${store.selectedPlots[id] ? 'checked' : ''} />
+          <span>แปลง ${id}</span>${tag}
+        </label>`;
+    }).join('');
+    syncCheckAll();
+  }
+
+  function syncCheckAll() {
+    const checks = plotChecks();
+    checkAllPlots.checked = checks.length > 0 && checks.every(c => c.checked);
+  }
+
   checkAllPlots.addEventListener('change', (e) => {
     const on = e.target.checked;
-    plotChecks.forEach(chk => {
+    plotChecks().forEach(chk => {
       if (chk.checked !== on) {
         chk.checked = on;
-        bus.emit('plot:toggle', { id: parseInt(chk.value), on });
+        bus.emit('plot:toggle', { id: parseInt(chk.value, 10), on });
       }
     });
   });
-  plotChecks.forEach(chk => {
-    chk.addEventListener('change', (e) => {
-      bus.emit('plot:toggle', { id: parseInt(e.target.value), on: e.target.checked });
-      checkAllPlots.checked = Array.from(plotChecks).every(c => c.checked);
-    });
+  // Delegated so checkboxes added later (drawn plots) work too.
+  plotList.addEventListener('change', (e) => {
+    const chk = e.target.closest('.plot-check');
+    if (!chk) return;
+    bus.emit('plot:toggle', { id: parseInt(chk.value, 10), on: chk.checked });
   });
 
-  // Function buttons
-  bus.on('func:select', ({ desc }) => {
-    const box = document.getElementById('func-desc-box');
-    if (box && desc) {
-      box.textContent = desc;
-      box.classList.remove('hidden');
+  // Sync checkboxes + start button with plot:toggle from any source.
+  bus.on('plot:toggle', ({ id, on }) => {
+    const chk = plotChecks().find(c => parseInt(c.value, 10) === Number(id));
+    if (chk && chk.checked !== !!on) chk.checked = !!on;
+    syncCheckAll();
+    updateStartButton();
+  });
+
+  bus.on('draw:complete', ({ plotId }) => {
+    renderPlotList();
+    updateStartButton();
+    if (plotId !== undefined) {
+      bus.emit('toast', { message: `เพิ่มแปลง ${plotId} ในรายการเลือกแปลงแล้ว`, ms: 2500 });
     }
   });
+  bus.on('draw:removed', () => {
+    renderPlotList();
+    updateStartButton();
+  });
+
+  renderPlotList();
+
+  // -------------------------------------------------------------------------
+  // 4. Function selection + description + explicit start
+  // -------------------------------------------------------------------------
+  function updateStartButton() {
+    const hasFunc = !!(store.activeFunction && store.activeFunction.key);
+    const hasPlot = allPlotIds().some(id => store.selectedPlots[id]);
+    btnStart.disabled = !(hasFunc && hasPlot);
+    if (!hasFunc && !hasPlot) startHint.textContent = 'เลือกฟังก์ชันและแปลงอย่างน้อย 1 แปลงก่อนเริ่ม';
+    else if (!hasFunc) startHint.textContent = 'เลือกฟังก์ชันการวิเคราะห์ก่อนเริ่ม';
+    else if (!hasPlot) startHint.textContent = 'เลือกแปลงอย่างน้อย 1 แปลงในข้อ 2 ก่อนเริ่ม';
+    else startHint.textContent = `พร้อมประมวลผล "${store.activeFunction.key}"`;
+  }
 
   funcBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       const key = btn.dataset.func;
       const desc = FAKE_DATA.functionDescriptions?.[key] || '';
-      funcBtns.forEach(b => b.classList.remove('ring-2', 'ring-green-500', 'bg-green-50'));
-      btn.classList.add('ring-2', 'ring-green-500', 'bg-green-50');
-      bus.emit('func:select', { key, group: '', desc });
-      bus.emit('process:start', {});
+      bus.emit('func:select', { key, group: btn.dataset.group || funcGroupOf(key), desc });
     });
   });
 
-  // Cancel
+  bus.on('func:select', ({ key, group, desc }) => {
+    funcBtns.forEach(b => SELECTED.forEach(c => b.classList.toggle(c, b.dataset.func === key)));
+    if (key) {
+      descName.textContent = `คำอธิบาย${key}`;
+      descGroup.textContent = group ? `หมวด${group}` : '';
+      descText.textContent = desc || FAKE_DATA.functionDescriptions?.[key] || '';
+      descBox.classList.remove('hidden');
+    } else {
+      descBox.classList.add('hidden');
+    }
+    updateStartButton();
+  });
+
+  btnStart.addEventListener('click', () => {
+    if (btnStart.disabled) return;
+    bus.emit('process:start', {});
+  });
+
+  updateStartButton();
+
+  // -------------------------------------------------------------------------
+  // 5. System tools
+  // -------------------------------------------------------------------------
+  btnZoom.addEventListener('click', () => {
+    const n = allPlotIds().filter(id => store.selectedPlots[id]).length;
+    bus.emit('toast', {
+      message: n ? `ซูมไปที่แปลงที่เลือก (${n} แปลง)` : 'ยังไม่ได้เลือกแปลง',
+      ms: 2000
+    });
+  });
+
   btnCancel.addEventListener('click', () => bus.emit('process:cancel', {}));
 
-  // Disable during processing
+  // Disable the body during processing; ยกเลิก only while processing/processed.
   bus.on('state:change', ({ state }) => {
-    if (state === AppState.PROCESSING) {
-      leftSidebarBody.classList.add('opacity-50', 'pointer-events-none');
-    } else {
-      leftSidebarBody.classList.remove('opacity-50', 'pointer-events-none');
-    }
+    const processing = state === AppState.PROCESSING;
+    leftSidebarBody.classList.toggle('opacity-50', processing);
+    leftSidebarBody.classList.toggle('pointer-events-none', processing);
+    btnCancel.disabled = !(processing || state === AppState.PROCESSED);
+    btnZoom.disabled = processing;
+    btnZoom.classList.toggle('opacity-40', processing);
   });
 }

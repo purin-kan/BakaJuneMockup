@@ -1,3 +1,23 @@
 /* Styles owned by the BAKA ID panel.
    Prefer Tailwind utility classes inside js/panels/bakaId.js. Use this file only for custom
    CSS that Tailwind can't express. This file is yours — no other panel-owner should edit it. */
+
+/* Helper / error line under the search input: smaller than text-xs. */
+#panel-bakaId .bakaId-help {
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+/* Type badge on history items (BAKA ID / พิกัด / สถานที่). */
+#panel-bakaId .bakaId-badge {
+  font-size: 9px;
+  line-height: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Block history clicks while a search is running. */
+#panel-bakaId .bakaId-busy {
+  pointer-events: none;
+  opacity: 0.7;
+}
