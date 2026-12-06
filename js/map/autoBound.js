@@ -12,8 +12,8 @@
 //      small one for distance.
 //   3. Pick one radius per ray with circular dynamic programming, so the outline follows strong
 //      edges while staying smooth and closed, then return its convex hull (fields here are convex).
-//   Clicks on busy texture (roads, villages, tree rows) or bright teal water, and ragged or tiny
-//   outlines (canals, highway lanes), return null.
+//   Clicks on busy texture (roads, villages, tree rows), bright teal water or very bright roofs,
+//   and ragged or tiny outlines (canals, highway lanes), return null.
 //
 // Parameters are in natural photo px and were tuned on assets/satellite.png (2575x988, fields
 // ~15-130 px across) against a hand-labelled set of 32 fields and 27 non-field clicks.
@@ -27,9 +27,11 @@ const SMOOTH = 2;            // penalty per px of radius change between rays
 const ALPHA = 2;             // weight of "crossed unlike pixels" penalty
 const BETA = 0.5;            // reward per px of radius still like the clicked colour
 const GAMMA = 1;             // penalty per unit of edge strength already crossed above EDGE_T
-const EDGE_T = 18;           // edge strength that counts as a boundary when crossed.
+const EDGE_T = 16;           // edge strength that counts as a boundary when crossed.
                              // Measured on 32 test fields: interior p90 mostly 4-17 (up to 33 in
-                             // fields with inner tracks); boundary median 9-38.
+                             // fields with inner tracks); boundary median 9-38. Lowered from 18 on
+                             // 6 Dec: cuts two leaks across faint bunds and keeps every accepted
+                             // field; 15 starts dropping narrow strips, 12 drops 4 of 30 fields.
 const NEAR = 0.15;           // penalty per px of radius (prefer the nearest strong edge)
 const COLOR_TOL = 25;        // minimum colour tolerance (RGB distance)
 const SM_R = 1;              // colour smoothing radius (the photo is 256-colour, so some banding)
@@ -42,6 +44,8 @@ const MIN_SOLIDITY = 0.8;    // outline area / hull area below this = ragged blo
 const TEX_MAX = 12;          // raw colour s.d. (5x5) around the click above this = road/village/trees
 const WATER_GR = 12;         // green - red above this, and ...
 const WATER_L = 95;          // ... luminance above this = the bright teal pond
+const ROOF_L = 160;          // luminance above this = a roof or bare concrete. Measured: field clicks
+                             // 42-132, factory roof 184.
 
 let fieldPromise = null;
 
@@ -233,6 +237,7 @@ function notField(f, sx, sy) {
   const sd = Math.sqrt(Math.max(0, s2 / (3 * n) - (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) / 3));
   if (sd > TEX_MAX) return true;
   const L = 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2];
+  if (L > ROOF_L) return true;
   return m[1] - m[0] > WATER_GR && L > WATER_L;
 }
 
