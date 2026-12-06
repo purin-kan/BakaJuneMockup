@@ -55,7 +55,7 @@ export function initRightSidebar() {
 
   // Renaming a plot (leftSidebar) updates the titles of its cards live.
   bus.on('plot:rename', ({ id }) => {
-    container.querySelectorAll(`[data-result-card][data-plot-id="${Number(id)}"] .rs-card-name`).forEach(el => {
+    container.querySelectorAll(`[data-result-card][data-plot-id="${Number(id)}"] .rs-card-name, .rs-pname[data-pid="${Number(id)}"]`).forEach(el => {
       el.textContent = plotName(id);
       el.title = plotName(id);
     });
@@ -107,7 +107,52 @@ function fnVariant(fn) {
 
 // "แปลง 1" or the user's name, plus the function: used in the dialog, exports and toasts.
 function resultLabel(entry) {
-  return entry.fn ? `${plotName(entry.plotId)} (${entry.fn})` : plotName(entry.plotId);
+  return entry.fn ? `${entryName(entry)} (${entry.fn})` : entryName(entry);
+}
+
+// Card title: the plot's name, or "ผลรวม N แปลง" for a combined entry (store.results, plotIds).
+function entryName(entry) {
+  return entry.plotIds ? `ผลรวม ${entry.plotIds.length} แปลง` : plotName(entry.plotId);
+}
+
+const cloudOf = (entry) =>
+  entry.cloud === '' || entry.cloud === undefined || entry.cloud === null ? 38 : entry.cloud;
+
+// Fake data of one plot for an entry's function and cloud cover (the numbers its own card shows).
+function plotData(plotId, entry) {
+  const drawn = (store.drawnPlots && store.drawnPlots[plotId]) || {};
+  return FAKE_DATA.makeDrawnPlot(plotId, { areaRai: drawn.areaRai, cloud: cloudOf(entry), variant: fnVariant(entry.fn) });
+}
+
+// Combined result of a run's plots, from the same per-plot numbers the plot cards show: areas add up
+// (rounded as on the cards, so the totals match them), histogram pixel counts add up, the growth curve
+// is the area-weighted mean and the cane share is total cane / total area. `rows` feeds the per-plot table.
+function combinedData(entry) {
+  const parts = entry.plotIds.map(id => {
+    const d = plotData(id, entry);
+    // Same sums as makeDrawnPlot's stats line, then rounded as the plot card shows them.
+    const raw = Math.max(0.1, ((store.drawnPlots && store.drawnPlots[id]) || {}).areaRai ?? 3);
+    const area = Number(raw.toFixed(2));
+    const cane = Number((raw * d.doughnutData.values[0] / 100).toFixed(2));
+    return { id, d, area, cane };
+  });
+  const area = parts.reduce((a, p) => a + p.area, 0);
+  const cane = parts.reduce((a, p) => a + p.cane, 0);
+  const first = parts[0].d;
+  const sumBins = key => first.histogramData.labels.map((_, i) => parts.reduce((a, p) => a + (p.d.histogramData[key][i] || 0), 0));
+  const share = area ? Number((cane / area * 100).toFixed(1)) : 0;
+  return {
+    combined: true,
+    stats: `พื้นที่รวม : ${area.toFixed(2)} ไร่ (อ้อย : ${cane.toFixed(2)} ไร่) \nภาพถ่ายดาวเทียม : 28 (เมฆปกคลุม : ${cloudOf(entry)}%)`,
+    rows: parts.map(p => ({ id: p.id, area: p.area, cane: p.cane, last: p.d.lineData.values[p.d.lineData.values.length - 1] })),
+    histogramData: { labels: first.histogramData.labels, dataset1: sumBins('dataset1'), dataset2: sumBins('dataset2') },
+    lineData: {
+      labels: first.lineData.labels,
+      values: first.lineData.labels.map((_, i) => Number((parts.reduce((a, p) => a + p.d.lineData.values[i] * p.area, 0) / (area || 1)).toFixed(2))),
+      threshold: first.lineData.threshold
+    },
+    doughnutData: { labels: first.doughnutData.labels, values: [share, Number((100 - share).toFixed(1))] }
+  };
 }
 
 // Reconciles the cards with store.results: adds missing cards, removes closed ones (destroying their
@@ -128,12 +173,7 @@ function syncCards(container) {
       card = null;
     }
     if (!card) {
-      const drawn = (store.drawnPlots && store.drawnPlots[entry.plotId]) || {};
-      resultData[entry.rid] = FAKE_DATA.makeDrawnPlot(entry.plotId, {
-        areaRai: drawn.areaRai,
-        cloud: entry.cloud === '' || entry.cloud === undefined || entry.cloud === null ? 38 : entry.cloud,
-        variant: fnVariant(entry.fn)
-      });
+      resultData[entry.rid] = entry.plotIds ? combinedData(entry) : plotData(entry.plotId, entry);
       exportSection.insertAdjacentHTML('beforebegin', cardHtml(entry));
       card = container.querySelector(`#result-card-${entry.rid}`);
       added.push(entry.rid);
@@ -176,7 +216,29 @@ function chartBox(type, rid) {
           </div>`;
 }
 
+// Per-plot table on a combined card: each plot's area, cane area and its latest BAKA Index value.
+function combinedTable(plot) {
+  const rows = plot.rows.map(r => `
+              <tr class="border-t border-gray-100">
+                <td class="py-0.5 pr-1 truncate max-w-[110px]"><span class="rs-pname" data-pid="${r.id}" title="${escapeHtml(plotName(r.id))}">${escapeHtml(plotName(r.id))}</span></td>
+                <td class="py-0.5 px-1 text-right">${r.area.toFixed(2)}</td>
+                <td class="py-0.5 px-1 text-right">${r.cane.toFixed(2)}</td>
+                <td class="py-0.5 pl-1 text-right">${r.last.toFixed(2)}</td>
+              </tr>`).join('');
+  return `
+          <table class="rs-combined-table w-full text-[11px] text-gray-700 mb-2 table-fixed">
+            <thead><tr class="text-gray-500">
+              <th class="font-normal text-left pb-0.5 w-[40%]">แปลง</th>
+              <th class="font-normal text-right pb-0.5">พื้นที่ (ไร่)</th>
+              <th class="font-normal text-right pb-0.5">อ้อย (ไร่)</th>
+              <th class="font-normal text-right pb-0.5" title="บาก้าอินเด็กซ์ล่าสุด">ค่าล่าสุด</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+}
+
 function cardHtml(entry) {
+  if (entry.plotIds) return combinedCardHtml(entry);
   const { rid, plotId, fn, dateRange } = entry;
   const plot = dataOf(rid);
   const drawn = store.drawnPlots && store.drawnPlots[plotId];
@@ -203,6 +265,36 @@ function cardHtml(entry) {
   if (plot.histogramData) html += chartBox('histogram', rid);
   if (plot.lineData) html += chartBox('line', rid);
   if (plot.doughnutData) html += chartBox('doughnut', rid);
+  html += `
+        </div>
+      </div>`;
+  return html;
+}
+
+// The ผลรวม card of a run of 2+ plots: same layout and buttons as a plot card, with a tinted header,
+// the plots it covers, totals, the per-plot table and the combined charts.
+function combinedCardHtml(entry) {
+  const { rid, fn, dateRange, plotIds } = entry;
+  const plot = dataOf(rid);
+  const name = escapeHtml(entryName(entry));
+  const dates = dateRange && (dateRange.start || dateRange.end)
+    ? `<br>ช่วงวันที่ : ${escapeHtml(dateRange.start || '-')} ถึง ${escapeHtml(dateRange.end || '-')}` : '';
+  let html = `
+      <div id="result-card-${rid}" data-result-card="${rid}" data-plot-ids="${plotIds.join(',')}" data-run="${entry.run}" class="rs-combined-card border-b border-gray-200 border-l-4 border-l-[#2d7a3a]">
+        <div class="px-3 py-2 bg-green-50 flex justify-between items-center gap-2">
+          <div class="min-w-0">
+            <div class="font-bold text-sm text-gray-800 truncate"><span class="rs-card-name" title="${name}">${name}</span></div>
+            <div class="rs-card-func text-xs text-[#2d7a3a] truncate">${escapeHtml(fn)}</div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button class="card-toggle text-xs border border-gray-300 px-2 py-0.5 rounded text-gray-500 hover:bg-gray-100 bg-white" data-rid="${rid}">ย่อ</button>
+            <button class="rs-card-close text-xs border border-gray-300 w-6 h-6 leading-none rounded text-gray-500 hover:bg-red-50 hover:text-red-600 hover:border-red-300 bg-white" data-rid="${rid}" title="ปิดผลลัพธ์" aria-label="ปิดผลลัพธ์">✕</button>
+          </div>
+        </div>
+        <div id="result-body-${rid}" class="px-3 pb-2 pt-1.5">
+          <p class="rs-card-stats text-xs text-gray-700 mb-1.5 leading-relaxed">${escapeHtml(plot.stats)}${dates}</p>
+          ${combinedTable(plot)}`;
+  html += chartBox('histogram', rid) + chartBox('line', rid) + chartBox('doughnut', rid);
   html += `
         </div>
       </div>`;
@@ -444,7 +536,7 @@ function setupInteractions(container) {
       bus.emit('chart:expand', {
         chartId: `${type}-r${rid}`,
         config: buildChartConfig(type, rid),
-        title: `${plotName(entry.plotId)} : ${CHART_TITLES[type] || type}${entry.fn ? ` (${entry.fn})` : ''}`
+        title: `${entryName(entry)} : ${CHART_TITLES[type] || type}${entry.fn ? ` (${entry.fn})` : ''}`
       });
     }
   });
@@ -648,6 +740,7 @@ function toast(message) {
 // File names stay ASCII: baka_plot{id}_{type}.{ext}, or baka_plot{id}_r{rid}_{type}.{ext} when the
 // plot has more than one result in the bank.
 function exportBase(type, entry) {
+  if (entry.plotIds) return `baka_combined_${entry.plotIds.join('-')}_${type}`;
   const many = store.results.filter(r => r.plotId === entry.plotId).length > 1;
   return many ? `baka_plot${entry.plotId}_r${entry.rid}_${type}` : `baka_plot${entry.plotId}_${type}`;
 }
@@ -704,13 +797,13 @@ function exportAllCsv() {
       table.rows.forEach(r => {
         for (let c = 1; c < table.header.length; c++) {
           if (r[c] === '' || r[c] === undefined) continue;
-          rows.push([plotName(entry.plotId), entry.fn, CHART_TITLES[type], r[0], table.header[c], r[c]]);
+          rows.push([entryName(entry), entry.fn, CHART_TITLES[type], r[0], table.header[c], r[c]]);
         }
       });
     });
   });
 
-  const ids = [...new Set(entries.map(r => r.plotId))].sort((a, b) => a - b);
+  const ids = [...new Set(entries.flatMap(r => r.plotIds || [r.plotId]))].sort((a, b) => a - b);
   const filename = `baka_plots_${ids.join('-')}_all.csv`;
   downloadBlob(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }), filename);
   toast(`ดาวน์โหลดข้อมูล ${entries.length} ผลลัพธ์ (${filename}) แล้ว`);

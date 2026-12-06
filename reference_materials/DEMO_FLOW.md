@@ -27,13 +27,13 @@ the results panel is a bank of cards that are closed one by one.
 | 12 | Type 15 in เมฆปกคลุม | Badge changes from อัตโนมัติ to กำหนดเอง; ค่ามาตรฐาน resets it | Cloud cover could not be typed |
 | 13 | Choose บาก้าอินเด็กซ์ | Its description appears under "คำอธิบายบาก้าอินเด็กซ์" | |
 | 14 | Press ▶ เริ่มประมวลผล | Spinner and progress bar; the sidebar is locked | No spinner |
-| 15 | Results | Cards for ไร่นายสมชาย and แปลง 2, each naming its function (บาก้าอินเด็กซ์), with Thai chart titles (เปรียบเทียบฮิสโตแกรมบาก้าอินเด็กซ์, บาก้าอินเด็กซ์: การเจริญเติบโตของอ้อย, เปรียบเทียบสัดส่วนตามบาก้าอินเด็กซ์); heatmap on those plots; the legend switches to the BAKA scale; pan the map and the heatmaps stay on their fields | Only the fixed sample plots had results; chart titles were in English |
-| 16 | Untick 1 and 2; tick 3; choose ติดตามผล; press ▶ เริ่มประมวลผล | A card for แปลง 3 is added at the top; 1 and 2 keep their results; each card names its function | A rerun asked to clear and replaced all results |
+| 15 | Results | On top, a ผลรวม 2 แปลง card (green edge) for the whole run: total area and cane area (the sums of the plot cards), a table of each plot's area, cane area and latest index, and combined charts (histogram counts added up, growth curve averaged by area, overall cane share). Below it, cards for ไร่นายสมชาย and แปลง 2, each naming its function (บาก้าอินเด็กซ์), with Thai chart titles (เปรียบเทียบฮิสโตแกรมบาก้าอินเด็กซ์, บาก้าอินเด็กซ์: การเจริญเติบโตของอ้อย, เปรียบเทียบสัดส่วนตามบาก้าอินเด็กซ์); heatmap on those plots; the legend switches to the BAKA scale; pan the map and the heatmaps stay on their fields | Only the fixed sample plots had results; no combined result; chart titles were in English |
+| 16 | Untick 1 and 2; tick 3; choose ติดตามผล; press ▶ เริ่มประมวลผล | A card for แปลง 3 is added at the top; 1 and 2 keep their results; each card names its function. A run of one plot adds no ผลรวม card | A rerun asked to clear and replaced all results |
 | 17 | Untick 3; tick ไร่นายสมชาย only; press ▶ เริ่มประมวลผล (ติดตามผล still chosen) | A second card for ไร่นายสมชาย (ติดตามผล) appears at the top and its บาก้าอินเด็กซ์ card stays below; the map shows the newest result. Running the same plot, function, dates and cloud cover again refreshes that card instead of adding one | A plot had one card, replaced by each rerun |
 | 18 | Double-click ไร่นายสมชาย in the list, change it to `ไร่สมชาย`, press Enter | Both of its cards change title at once; Esc while editing cancels, and an empty name returns to "แปลง 1" | |
-| 19 | On แปลง 2 press CSV; on ไร่สมชาย's ติดตามผล card press PNG; press export-all | Downloads `baka_plot2_histogram.csv`, `baka_plot1_r4_histogram.png` (a plot with more than one card gets its card number `r4` in the name; the image title names ไร่สมชาย and ติดตามผล) and `baka_plots_1-2-3_all.csv` (one row group per card, with the plot name and function) | No exports |
+| 19 | On แปลง 2 press CSV; on ไร่สมชาย's ติดตามผล card press PNG; press export-all | Downloads `baka_plot2_histogram.csv`, `baka_plot1_r5_histogram.png` (a plot with more than one card gets its card number `r5` in the name; the image title names ไร่สมชาย and ติดตามผล) and `baka_plots_1-2-3_all.csv` (one row group per card, with the plot name, or ผลรวม 2 แปลง, and function). The ผลรวม card's buttons download `baka_combined_1-2_<chart>` | No exports |
 | 20 | Press the expand icon on a chart of ไร่สมชาย | Full-screen chart titled "ไร่สมชาย : <Thai chart name> (<function>)" | |
-| 21 | Press ✕ on แปลง 2's card | Only that card closes; the other cards stay; แปลง 2 stays on the map (its heatmap goes) and its tick does not change. Closing the last card returns to the start screen | Results could only be cleared all at once |
+| 21 | Press ✕ on แปลง 2's card | Only that card closes; the other cards stay, including ผลรวม 2 แปลง (it keeps the run as processed; deleting a plot would drop it from the ผลรวม card); แปลง 2 stays on the map (its heatmap goes) and its tick does not change. Closing the last card returns to the start screen | Results could only be cleared all at once |
 | 22 | Press ยกเลิก in the system tools row | All remaining cards clear at once (unlike ✕, which closes one) and the start screen returns; the drawn plots stay on the map and in the list | |
 | 23 | Choose ✕ ลบแปลง and click each plot | The list returns to "ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน" and ▶ เริ่มประมวลผล is disabled again | |
 
@@ -77,7 +77,7 @@ field near the right edge of the map, where the results panel will open.
 | 5 | Choose 🖐 ขยับแปลง, drag แปลง 1 onto the next field, then drag an empty part of the map | Hint "ลากรูปแปลงเพื่อย้าย"; the outline and its number move; dragging empty map pans instead | No move tool |
 | 6 | Press ✎ next to แปลง 1, type `ไร่ทดลอง`, press Esc; press ✎ again, type `ไร่ทดลอง`, press Enter | Esc keeps "แปลง 1"; Enter saves ไร่ทดลอง | Plots could not be renamed |
 | 7 | Press ✎ next to แปลง 2, type `ชื่อชั่วคราว`, press Enter; press ✎ again, delete the text, press Enter | An empty name returns the row to "แปลง 2" | |
-| 8 | Choose ติดตามผล, press ▶ เริ่มประมวลผล | The results panel opens over the right of the map, and the map pans so แปลง 2 is not hidden behind it; cards for ไร่ทดลอง and แปลง 2 | |
+| 8 | Choose ติดตามผล, press ▶ เริ่มประมวลผล | The results panel opens over the right of the map, and the map pans so แปลง 2 is not hidden behind it; a ผลรวม 2 แปลง card, then cards for ไร่ทดลอง and แปลง 2 | |
 | 9 | Drag the map far away from the plots, then press กลับไปที่แปลง | The map pans (and zooms if needed) to both ticked plots, between the two side panels and clear of the legend; toast "ซูมไปที่แปลงที่เลือก (2 แปลง)" | The button did nothing |
 | 10 | Choose 🖐 ขยับแปลง, drag แปลง 2 a little, click 🖐 ขยับแปลง to leave | Its heatmap moves with the outline | |
 | 11 | Choose ✕ ลบแปลง, click แปลง 2, then ไร่ทดลอง | Hint "คลิกรูปแปลงเพื่อลบ"; แปลง 2's card goes with it and ไร่ทดลอง's stays; deleting ไร่ทดลอง removes the last card and the start screen returns with "ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน" | No delete tool |
@@ -100,8 +100,8 @@ map, before the first run.
 | 6 | Press ▶ เริ่มประมวลผล | At this width the map-mode toggle folds to two icons above the fullscreen and zoom buttons; the BAKA ID box narrows to stay clear of it; ระดับข้อมูล tucks under BAKA ID, folded (ขยาย) | |
 | 7 | Click the ระดับข้อมูล header twice | It unfolds under BAKA ID, then folds again | |
 | 8 | Tick แปลง 2, choose ติดตามผล, press ▶ เริ่มประมวลผล, then press ยกเลิก in the กำลังประมวลผล box | Back to the results screen with only the บาก้าอินเด็กซ์ card; no card is added | Cancel returned to the start screen |
-| 9 | Press ▶ เริ่มประมวลผล and let it finish | Cards for แปลง 1 and แปลง 2 (ติดตามผล) on top, แปลง 1 (บาก้าอินเด็กซ์) below; the map pans so แปลง 2 is not behind the results panel | |
-| 10 | Press ✕ on each card, top to bottom | Each closes with a toast such as "ปิดผลลัพธ์ แปลง 1 (ติดตามผล) แล้ว". After the last: start screen, results panel and ระดับข้อมูล hidden, toggle back to แผนที่ / ภาพถ่ายดาวเทียม labels, both plots still ticked | Results could only be cleared all at once |
+| 9 | Press ▶ เริ่มประมวลผล and let it finish | ผลรวม 2 แปลง (ติดตามผล) on top, then แปลง 1 and แปลง 2 (ติดตามผล), and แปลง 1 (บาก้าอินเด็กซ์) below; the map pans so แปลง 2 is not behind the results panel | |
+| 10 | Press ✕ on each of the four cards, top to bottom | Each closes with a toast such as "ปิดผลลัพธ์ ผลรวม 2 แปลง (ติดตามผล) แล้ว". After the last: start screen, results panel and ระดับข้อมูล hidden, toggle back to แผนที่ / ภาพถ่ายดาวเทียม labels, both plots still ticked | Results could only be cleared all at once |
 | 11 | Press ▶ เริ่มประมวลผล, then ยกเลิก in the เครื่องมือระบบ row while it runs | With no earlier results, the start screen returns and no card is added | |
 
 ## Flow E: BAKA ID as a saved plot
@@ -120,7 +120,7 @@ fields and any other valid ID gets a free one.
 | 4 | Type `@ABCDEFGHIJKLMNOP`, press Enter | Any valid ID gets a free saved field: แปลง 3 appears on another saved field, east of the first two | |
 | 5 | Choose ✕ ลบแปลง, click แปลง 3, click ✕ ลบแปลง again to leave; search `@ABCDEFGHIJKLMNOP` again | The plot comes back on the same field as แปลง 4 (numbers are not reused) | |
 | 6 | Rename แปลง 1 to `ไร่นายสมชาย` (✎, Enter), then click @DSMN06SOLFSGREFL in the history | The ID still finds its plot under the new name; toast "@DSMN06SOLFSGREFL : ไร่นายสมชาย" | |
-| 7 | Untick แปลง 4, choose บาก้าอินเด็กซ์, press ▶ เริ่มประมวลผล | Cards titled "ไร่นายสมชาย (@DSMN06SOLFSGREFL)" and "แปลง 2 (@DSMN06SOLFSGRAB1)": a card names the BAKA ID instead of วาดเอง | |
+| 7 | Untick แปลง 4, choose บาก้าอินเด็กซ์, press ▶ เริ่มประมวลผล | A ผลรวม 2 แปลง card, then cards titled "ไร่นายสมชาย (@DSMN06SOLFSGREFL)" and "แปลง 2 (@DSMN06SOLFSGRAB1)": a card names the BAKA ID instead of วาดเอง | |
 | 8 | Press ▶ เริ่มประมวลผล again and, while it runs, type `@ZZZZZZZZZZZZZZZZ` in the header's Search places box and press Enter | No plot is added during processing; toast "รอให้ประมวลผลเสร็จก่อนเพิ่มแปลงจาก BAKA ID". When all 9 saved fields are on the map, a new ID gets "ไม่พบแปลงที่บันทึกไว้ของ …" | |
 
 ## Test run of the previous version (2026-12-05, real clicks in the built-in browser)

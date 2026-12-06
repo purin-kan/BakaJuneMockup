@@ -36,7 +36,8 @@ export const store = {
   drawnShapes: 0,      // count of user-drawn/auto-drawn shapes currently on the map
   drawnPlots: {},      // plotId -> { auto, areaRai } for every drawn shape; drawn plots are real
                        // plots: they appear in selectedPlots, the sidebar checkboxes and the results
-  results: [],         // results bank, newest first: { rid, plotId, fn, cloud, dateRange:{start,end}, run }.
+  results: [],         // results bank, newest first: { rid, plotId, fn, cloud, dateRange:{start,end}, run };
+                       // a combined entry has plotId: null and plotIds: [...] instead.
                        // Results accumulate across runs (UX report 1a): a rerun of the same plot with
                        // another function adds a card; the same plot+function+dates+cloud refreshes
                        // its entry and moves it to the top. ยกเลิก in the processed state clears them.
@@ -57,7 +58,7 @@ export function plotName(id) {
 
 function recomputeProcessed() {
   const map = {};
-  store.results.forEach(r => { if (!(r.plotId in map)) map[r.plotId] = r.fn; });
+  store.results.forEach(r => { if (r.plotId != null && !(r.plotId in map)) map[r.plotId] = r.fn; });
   store.processedPlots = map;
 }
 
@@ -83,7 +84,9 @@ function leaveEmptyProcessed() {
 //   cloud:manual  { value }           user typed their own cloud-cover value (overrides auto).
 //   process:complete adds a result entry per selected plot to store.results (the results bank, newest
 //                 first); an entry with the same plot, function, dates and cloud is refreshed and moved
-//                 to the top instead. store.processedPlots is recomputed from it.
+//                 to the top instead. A run of 2+ plots also adds a combined entry on top
+//                 ({ plotId: null, plotIds: [...] }, rightSidebar's ผลรวม card), matched the same way
+//                 on its set of plots. store.processedPlots is recomputed from plot entries only.
 //   process:cancel   while processing → back to the previous screen; while processed → clear results.
 //   result:remove { rid }             the ✕ on a result card: drops that bank entry only. When the last
 //                 entry goes while processed, the state returns to home.
@@ -131,12 +134,22 @@ bus.on('process:complete', () => {
   // Highest id first, each put on top, so the run's plots end up in ascending order at the top.
   const ids = Object.keys(store.selectedPlots).filter(id => store.selectedPlots[id])
     .map(Number).sort((a, b) => b - a);
+  const sameRun = r => r.fn === fn && r.cloud === cloud &&
+    r.dateRange.start === dateRange.start && r.dateRange.end === dateRange.end;
   ids.forEach(plotId => {
-    const i = store.results.findIndex(r => r.plotId === plotId && r.fn === fn && r.cloud === cloud &&
-      r.dateRange.start === dateRange.start && r.dateRange.end === dateRange.end);
+    const i = store.results.findIndex(r => r.plotId === plotId && sameRun(r));
     const rid = i >= 0 ? store.results.splice(i, 1)[0].rid : nextRid++;
     store.results.unshift({ rid, plotId, fn, cloud, dateRange: { ...dateRange }, run });
   });
+  // Two or more plots: a combined entry for the run goes on top of its plot entries. Same plots and
+  // settings refresh it, like a plot entry.
+  if (ids.length > 1) {
+    const plotIds = [...ids].sort((a, b) => a - b);
+    const key = plotIds.join(',');
+    const i = store.results.findIndex(r => r.plotIds && r.plotIds.join(',') === key && sameRun(r));
+    const rid = i >= 0 ? store.results.splice(i, 1)[0].rid : nextRid++;
+    store.results.unshift({ rid, plotId: null, plotIds, fn, cloud, dateRange: { ...dateRange }, run });
+  }
   recomputeProcessed();
   setState(AppState.PROCESSED);
 });
@@ -199,7 +212,13 @@ bus.on('draw:removed', ({ plotId }) => {
     delete store.drawnPlots[plotId];
     delete store.selectedPlots[plotId];
     delete store.plotNames[plotId];
-    store.results = store.results.filter(r => r.plotId !== Number(plotId));
+    const pid = Number(plotId);
+    store.results = store.results.filter(r => r.plotId !== pid);
+    // A combined entry loses the deleted plot (rebuilt with a new run stamp) and closes below 2 plots.
+    store.results.forEach(r => {
+      if (r.plotIds && r.plotIds.includes(pid)) { r.plotIds = r.plotIds.filter(x => x !== pid); r.run = ++runNo; }
+    });
+    store.results = store.results.filter(r => !r.plotIds || r.plotIds.length > 1);
     recomputeProcessed();
     leaveEmptyProcessed();
   }
