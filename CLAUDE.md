@@ -94,9 +94,12 @@ Screen size: desktop only, minimum width 1024px. Panels use fixed pixel sizes; o
 adapts to a narrow map (BAKA ID box narrows to 260px, map-mode toggle folds to icons, layer panel
 tucks under BAKA ID). Test layout changes at 1024px with the results sidebar open.
 
-Auto-draw (`js/map/autoBound.js`) has known limits on the current photo: it misses narrow strips,
-its outline can leak across low-contrast brown sub-fields, and it accepts a dark-green farm pond as a
-field. Manual วาด is the fallback.
+Auto-draw (`js/map/autoBound.js`) has known limits on the current photo, accepted by the project
+owner on 6 Dec: outlines are rounded polygons that do not follow field edges exactly, can leak across
+low-contrast brown sub-fields, cut long diagonal strips short, and it accepts the dark-green farm pond
+near photo px (1195, 385) as a field (its colour and size match real green fields). A bund-snapped
+rectangle fit aligned better but could not draw non-rectangular fields and was dropped. Manual วาด is
+the fallback.
 
 ## Multi-developer setup
 
