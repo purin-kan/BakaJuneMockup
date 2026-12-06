@@ -69,7 +69,8 @@ create its mount `<div>` in `index.html`, export an `init`, then add the import 
 
 `AppState` drives the UI via **progressive disclosure**: panels show/hide themselves by toggling
 Tailwind's `hidden` class inside their own `state:change` listeners (results/legend/analysis appear
-only in `processed`). There are no preset plots: every plot is drawn by the user and numbered from 1
+only in `processed`). There are no preset plots: every plot is drawn by the user (or added by a BAKA ID search, which
+draws that ID's saved field from `FAKE_DATA.savedPlots`, or goes to it if it is on the map) and numbered from 1
 (`FAKE_DATA.plots`/`polygons` are empty; results come from `makeDrawnPlot`). Map plots are always
 shown and numbered: selected plots are solid green,
 unselected ones dashed, and plots with results show the heatmap once processed (clicking a plot with

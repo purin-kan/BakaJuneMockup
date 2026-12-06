@@ -6,7 +6,7 @@
 import { presets, functionDescriptions } from './data/leftSidebar.data.js';
 import { manual } from './data/userManual.data.js';
 import { plots, makeDrawnPlot } from './data/plots.data.js';
-import { polygons, autoPolygonShape, backgroundImage } from './data/overlays.data.js';
+import { polygons, autoPolygonShape, backgroundImage, savedPlots } from './data/overlays.data.js';
 
 export const FAKE_DATA = {
   presets,
@@ -16,5 +16,6 @@ export const FAKE_DATA = {
   makeDrawnPlot,
   polygons,
   autoPolygonShape,
-  backgroundImage
+  backgroundImage,
+  savedPlots
 };

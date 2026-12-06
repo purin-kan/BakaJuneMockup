@@ -1,6 +1,6 @@
 # Demo flows
 
-Flow A is the main 4 to 5 minute walkthrough that shows the new features. Flows B, C and D are
+Flow A is the main 4 to 5 minute walkthrough that shows the new features. Flows B, C, D and E are
 shorter add-ons for features Flow A does not show. Each step notes what the previous version
 (commit `d586866`) could not do.
 
@@ -14,7 +14,7 @@ the results panel is a bank of cards that are closed one by one.
 | # | Action | What to point out | Previous version |
 |---|--------|-------------------|------------------|
 | 1 | In BAKA ID, type `@DSMN06` and press Enter | Red format error with an example ID | No validation |
-| 2 | Complete it to `@DSMN06SOLFSGRAB1`, press Enter | Search goes to the top of the history with a BAKA ID badge; clicking a history item re-runs it. No plot is drawn yet, so the toast says "ไม่พบแปลงของ @DSMN06SOLFSGRAB1: วาดแปลงบนแผนที่ก่อน" (once plots exist, a BAKA ID search goes to one, see Flow D) | History not deduplicated or re-runnable |
+| 2 | Clear the box, then click ไร่โชคประดิษฐ์ in ประวัติการค้นหา | The search re-runs (spinner about 1 s), moves to the top of the history and the map pans to it; toast "ไปยัง ไร่โชคประดิษฐ์". Do not run a full BAKA ID here: it draws that ID's saved plot (Flow E) and the plot numbers below would shift | History not deduplicated or re-runnable |
 | 3 | Look at the start screen | No plots on the map; 2.เลือกแปลง shows "ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน" and เลือกทั้งหมด is greyed out; ▶ เริ่มประมวลผล is disabled with the hint "วาดแปลงบนแผนที่และเลือกฟังก์ชันก่อนเริ่ม"; the legend asks "กรุณาเลือกแปลงที่จะประมวลผล" | Three fixed sample plots were always on the map |
 | 4 | Drag the map, scroll the wheel over a field, then press − and + at the right edge | The photo pans and zooms about the cursor; the + and − buttons zoom about the map centre | The map photo was fixed |
 | 5 | Choose ✍ วาด, place three corners of a field, click one far off, press ↩ ย้อนกลับ, add the last corner with a double-click | Undo removes only the bad corner; the double-click closes the outline; แปลง 1 ("วาดเอง") is added and ticked; dates fill with the last year; cloud cover fills automatically | Drawn shapes were not plots and had no results |
@@ -95,7 +95,7 @@ map, before the first run.
 | 1 | Choose บาก้าอินเด็กซ์ before drawing anything | ▶ เริ่มประมวลผล stays disabled; the hint changes from "วาดแปลงบนแผนที่และเลือกฟังก์ชันก่อนเริ่ม" to "วาดแปลงบนแผนที่อย่างน้อย 1 แปลงก่อนเริ่ม" | Picking a function started processing at once |
 | 2 | Choose ✍ วาด, outline two neighbouring fields (double-click each last corner), click ✍ วาด to leave | แปลง 1 and 2 are ticked; the button is enabled, hint "พร้อมประมวลผล "บาก้าอินเด็กซ์"" | |
 | 3 | Untick both plots, then tick แปลง 1 again | With none ticked the button is disabled, hint "เลือกแปลงอย่างน้อย 1 แปลงในข้อ 2 ก่อนเริ่ม"; ticking แปลง 1 enables it | |
-| 4 | In BAKA ID's ประวัติการค้นหา, click @DSMN06SOLFSGREFL | A spinner runs for about 1 s with the search box locked, then the item moves to the top, the map zooms to one of the drawn plots and its outline flashes; toast "@DSMN06SOLFSGREFL : แปลง 1". The same ID keeps going to the same plot | History items could not be re-run |
+| 4 | In BAKA ID's ประวัติการค้นหา, click ไร่โชคประดิษฐ์ | A spinner runs for about 1 s with the search box locked, then the item moves to the top and the map pans; toast "ไปยัง ไร่โชคประดิษฐ์". (Clicking a BAKA ID would add its saved plot, Flow E) | History items could not be re-run |
 | 5 | Type `13.75,100.50` in BAKA ID, press Enter | Accepted (no format error) and added on top with a พิกัด badge; the map pans to a spot for that location, toast "ไปยัง 13.75,100.50" | Searches did not move the map |
 | 6 | Press ▶ เริ่มประมวลผล | At this width the map-mode toggle folds to two icons above the fullscreen and zoom buttons; the BAKA ID box narrows to stay clear of it; ระดับข้อมูล tucks under BAKA ID, folded (ขยาย) | |
 | 7 | Click the ระดับข้อมูล header twice | It unfolds under BAKA ID, then folds again | |
@@ -103,6 +103,25 @@ map, before the first run.
 | 9 | Press ▶ เริ่มประมวลผล and let it finish | Cards for แปลง 1 and แปลง 2 (ติดตามผล) on top, แปลง 1 (บาก้าอินเด็กซ์) below; the map pans so แปลง 2 is not behind the results panel | |
 | 10 | Press ✕ on each card, top to bottom | Each closes with a toast such as "ปิดผลลัพธ์ แปลง 1 (ติดตามผล) แล้ว". After the last: start screen, results panel and ระดับข้อมูล hidden, toggle back to แผนที่ / ภาพถ่ายดาวเทียม labels, both plots still ticked | Results could only be cleared all at once |
 | 11 | Press ▶ เริ่มประมวลผล, then ยกเลิก in the เครื่องมือระบบ row while it runs | With no earlier results, the start screen returns and no card is added | |
+
+## Flow E: BAKA ID as a saved plot
+
+Run at 1920x950 on a fresh load. Scenario: the farmer's fields are already registered under BAKA IDs,
+so the officer pulls them up by ID instead of outlining them. A BAKA ID works like a saved plot: the
+first search draws its stored field outline as a plot; while that plot is on the map, searching the
+ID again goes to it. The mockup stores 9 field outlines; the two demo IDs have fixed, neighbouring
+fields and any other valid ID gets a free one.
+
+| # | Action | What to point out | Previous version |
+|---|--------|-------------------|------------------|
+| 1 | In ประวัติการค้นหา click @DSMN06SOLFSGREFL | After the 1 s spinner, แปลง 1 appears on its field, ticked, with a BAKA ID badge in 2.เลือกแปลง (hover shows the ID); the map zooms to it and the outline flashes; toast "เพิ่มแปลง 1 จาก @DSMN06SOLFSGREFL". Dates and cloud cover fill as for a drawn plot | A BAKA ID search only went to a plot drawn by hand |
+| 2 | Type `@DSMN06SOLFSGRAB1` in BAKA ID, press Enter | แปลง 2 appears on the neighbouring field; toast "เพิ่มแปลง 2 จาก @DSMN06SOLFSGRAB1" | |
+| 3 | Drag the map away, then click @DSMN06SOLFSGREFL in the history again | No new plot: the map returns to แปลง 1 and it flashes; toast "@DSMN06SOLFSGREFL : แปลง 1" | |
+| 4 | Type `@ABCDEFGHIJKLMNOP`, press Enter | Any valid ID gets a free saved field: แปลง 3 appears on another saved field, east of the first two | |
+| 5 | Choose ✕ ลบแปลง, click แปลง 3, click ✕ ลบแปลง again to leave; search `@ABCDEFGHIJKLMNOP` again | The plot comes back on the same field as แปลง 4 (numbers are not reused) | |
+| 6 | Rename แปลง 1 to `ไร่นายสมชาย` (✎, Enter), then click @DSMN06SOLFSGREFL in the history | The ID still finds its plot under the new name; toast "@DSMN06SOLFSGREFL : ไร่นายสมชาย" | |
+| 7 | Untick แปลง 4, choose บาก้าอินเด็กซ์, press ▶ เริ่มประมวลผล | Cards titled "ไร่นายสมชาย (@DSMN06SOLFSGREFL)" and "แปลง 2 (@DSMN06SOLFSGRAB1)": a card names the BAKA ID instead of วาดเอง | |
+| 8 | Press ▶ เริ่มประมวลผล again and, while it runs, type `@ZZZZZZZZZZZZZZZZ` in the header's Search places box and press Enter | No plot is added during processing; toast "รอให้ประมวลผลเสร็จก่อนเพิ่มแปลงจาก BAKA ID". When all 9 saved fields are on the map, a new ID gets "ไม่พบแปลงที่บันทึกไว้ของ …" | |
 
 ## Test run of the previous version (2026-12-05, real clicks in the built-in browser)
 

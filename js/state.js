@@ -74,7 +74,8 @@ function leaveEmptyProcessed() {
 //                 or the same button is clicked again → tool: null). 'ย้อนจุด' is a one-shot action
 //                 (map/overlays removes the last vertex of the in-progress or most recent shape);
 //                 the sidebar emits it but does not keep it highlighted.
-//   draw:complete { shapeId, plotId, auto, areaRai }  emitted by map/overlays when a shape is finished.
+//   draw:complete { shapeId, plotId, auto, areaRai, bakaId }  emitted by map/overlays when a shape is
+//                 finished; bakaId is set when the plot was drawn from a BAKA ID's saved field.
 //                 plotId is a running number starting at 1 (there are no preset plots). The store adds it
 //                 to drawnPlots and selects it (selectedPlots[plotId] = true) before panels hear it.
 //   draw:removed  { shapeId, plotId }  emitted by map/overlays when a shape is deleted; the store
@@ -91,8 +92,8 @@ function leaveEmptyProcessed() {
 //   map:focusPlots { ids }            pan/zoom the map so these plot numbers fill the map area left
 //                 free by the sidebars (leftSidebar's กลับไปที่แปลง; handled by map/overlays).
 //   search:submit { query, kind }     BAKA ID box search; kind 'baka' | 'latlng' | 'place'. map/overlays
-//                 goes to a drawn plot for a BAKA ID (linked on first search) and pans to a fixed
-//                 spot for a location, and shows the toast.
+//                 draws a BAKA ID's saved plot (or goes to it if already on the map) and pans to a
+//                 fixed spot for a location, and shows the toast.
 //   map:mapOnly   { on }              the ⛶ button (map/overlays) hid / restored all floating panels
 //                 (body.map-only; css/panels/overlays.css). Panels need not react.
 //   func:select   { key, group, desc } selecting a function only shows its description; it does NOT
@@ -184,10 +185,10 @@ bus.on('cloud:manual', ({ value }) => {
   store.cloudCover = String(value);
 });
 
-bus.on('draw:complete', ({ plotId, auto, areaRai }) => {
+bus.on('draw:complete', ({ plotId, auto, areaRai, bakaId }) => {
   store.drawnShapes += 1;
   if (plotId !== undefined && plotId !== null) {
-    store.drawnPlots[plotId] = { auto: !!auto, areaRai: Number(areaRai) || 0 };
+    store.drawnPlots[plotId] = { auto: !!auto, areaRai: Number(areaRai) || 0, bakaId: bakaId || null };
     store.selectedPlots[plotId] = true;
   }
 });

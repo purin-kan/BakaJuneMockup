@@ -433,7 +433,7 @@ export function initLeftSidebar() {
   // Plot checkboxes
   // -------------------------------------------------------------------------
   // The list is re-rendered whenever a plot is drawn or deleted on the map. Drawn plots are tagged
-  // วาดเอง / วาดอัตโนมัติ and are selected by default (state.js selects them on draw:complete).
+  // วาดเอง / วาดอัตโนมัติ / BAKA ID (drawn from a BAKA ID search) and are selected by default (state.js selects them on draw:complete).
   // Each row shows the plot's display name (plot:rename) with a ✎ button to rename it in place;
   // double-clicking the name also starts editing.
   function renderPlotList() {
@@ -449,9 +449,10 @@ export function initLeftSidebar() {
     }
     plotList.innerHTML = ids.map(id => {
       const drawn = store.drawnPlots && store.drawnPlots[id];
-      const tag = drawn
-        ? `<span class="shrink-0 text-[10px] px-1.5 rounded ${drawn.auto ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-green-50 text-green-700 border border-green-200'}">${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'}</span>`
-        : '';
+      const tag = !drawn ? ''
+        : drawn.bakaId
+          ? `<span class="shrink-0 text-[10px] px-1.5 rounded bg-green-100 text-green-800 border border-green-300" title="${escapeHtml(drawn.bakaId)}">BAKA ID</span>`
+          : `<span class="shrink-0 text-[10px] px-1.5 rounded ${drawn.auto ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-green-50 text-green-700 border border-green-200'}">${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'}</span>`;
       const name = escapeHtml(plotName(id));
       return `
         <div class="plot-row flex items-center gap-1.5 text-xs bg-white border border-gray-200 rounded px-2 py-1 mb-1" data-plot-row="${id}">

@@ -217,29 +217,40 @@ class MapOverlays {
   }
 
   // ---------------------------------------------------------------------------
-  // Search (BAKA ID box): a BAKA ID goes to a drawn plot, a place name or lat,long pans the map.
+  // Search (BAKA ID box): a BAKA ID draws its saved plot, a place name or lat,long pans the map.
+  // A BAKA ID works like a stored shortcut to a drawn plot: the first search adds its saved field
+  // (FAKE_DATA.savedPlots) as a new, ticked plot; while that plot exists, searching again goes to it.
   // The mockup has no real gazetteer, so a location maps to a fixed spot on the photo derived from
-  // the text (the same search always lands in the same place). A BAKA ID is linked to one drawn
-  // plot the first time it is searched (picked from the ID) and keeps going to it.
+  // the text (the same search always lands in the same place).
   // ---------------------------------------------------------------------------
 
   setupSearch() {
-    this.bakaLinks = {};   // BAKA ID -> plot number
     const hash = (s) => { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
     bus.on('search:submit', ({ query, kind }) => {
       const q = String(query || '').trim();
       if (!q) return;
       if (kind === 'baka') {
-        const nums = [...this.shapes.values()].map(s => s.num).sort((a, b) => a - b);
-        if (!nums.length) {
-          bus.emit('toast', { message: `ไม่พบแปลงของ ${q}: วาดแปลงบนแผนที่ก่อน`, ms: 2600 });
+        const existing = [...this.shapes.values()].find(s => s.bakaId === q);
+        if (existing) {
+          this.flyToPlots([existing.num]);
+          this.flashPlot(existing.num);
+          bus.emit('toast', { message: `${q} : ${plotName(existing.num)}`, ms: 2400 });
           return;
         }
-        let num = this.bakaLinks[q];
-        if (!nums.includes(num)) num = this.bakaLinks[q] = nums[hash(q) % nums.length];
-        this.flyToPlots([num]);
-        this.flashPlot(num);
-        bus.emit('toast', { message: `${q} : ${plotName(num)}`, ms: 2400 });
+        if (store.currentState === AppState.PROCESSING) {
+          bus.emit('toast', { message: 'รอให้ประมวลผลเสร็จก่อนเพิ่มแปลงจาก BAKA ID', ms: 2600 });
+          return;
+        }
+        const field = this.savedFieldFor(q, hash);
+        if (field < 0) {
+          bus.emit('toast', { message: `ไม่พบแปลงที่บันทึกไว้ของ ${q}`, ms: 2600 });
+          return;
+        }
+        const points = FAKE_DATA.savedPlots.fields[field].map(p => [...p]);
+        const shape = this.addShape(points, false, { bakaId: q, savedField: field });
+        this.flyToPlots([shape.num]);
+        this.flashPlot(shape.num);
+        bus.emit('toast', { message: `เพิ่ม${plotName(shape.num)} จาก ${q}`, ms: 2600 });
         return;
       }
       // Location: a spot inside the photo, away from its edges.
@@ -248,6 +259,24 @@ class MapOverlays {
       this.flyToPoint(nx, ny);
       bus.emit('toast', { message: `ไปยัง ${q}`, ms: 2000 });
     });
+  }
+
+  // Index of the saved field for a BAKA ID, or -1 if none is free. A demo ID has its own field;
+  // any other ID starts from a field picked by its text and takes the next one not already on the
+  // map as a BAKA ID plot, skipping the demo IDs' fields while others are free.
+  savedFieldFor(q, hash) {
+    const { fields, ids } = FAKE_DATA.savedPlots;
+    if (q in ids) return ids[q];
+    const used = new Set([...this.shapes.values()].filter(s => s.bakaId).map(s => s.savedField));
+    const reserved = new Set(Object.values(ids));
+    const start = hash(q) % fields.length;
+    for (const skipReserved of [true, false]) {
+      for (let k = 0; k < fields.length; k++) {
+        const i = (start + k) % fields.length;
+        if (!used.has(i) && !(skipReserved && reserved.has(i))) return i;
+      }
+    }
+    return -1;
   }
 
   // Centre a natural-px point in the free map area, keeping the zoom (animated).
@@ -396,6 +425,9 @@ class MapOverlays {
     const scale = keepScale ? Math.min(this.view.scale, fit) : fit;
     const size = this.viewSize || this.mapSize();
     const s = Math.min(MAX_SCALE, Math.max(this.minScale(size), scale));
+    // Too far apart to fit even fully zoomed out: centre on the first plot rather than the empty
+    // middle between them, so at least one shows.
+    if (s > fit + 1e-9 && ids.length > 1) return this.focusPlots([ids[0]], { keepScale: true });
     const cx = (a.left + a.right) / 2, cy = (a.top + a.bottom) / 2;
     this.setView(s, cx - (box.minX + box.maxX) / 2 * s, cy - (box.minY + box.maxY) / 2 * s);
     return true;
@@ -1093,7 +1125,8 @@ class MapOverlays {
   // Drawn shapes
   // ---------------------------------------------------------------------------
 
-  addShape(points, auto) {
+  // extra: { bakaId, savedField } for a plot drawn from a BAKA ID's saved field (setupSearch).
+  addShape(points, auto, { bakaId = null, savedField = null } = {}) {
     const num = this.nextNum++;
     const id = `shape-${num}`;
 
@@ -1126,7 +1159,7 @@ class MapOverlays {
     this.drawnGroup.appendChild(g);
     this.sizeLabels();
 
-    const shape = { id, num, auto, points, g, poly, label };
+    const shape = { id, num, auto, points, g, poly, label, bakaId, savedField };
     this.shapes.set(id, shape);
     this.updateShapeGeometry(shape);
 
@@ -1135,7 +1168,7 @@ class MapOverlays {
     setTimeout(() => g.classList.remove('ov-shape-new'), 700);
 
     const areaRai = Number((polygonArea(points) * RAI_PER_UNIT2).toFixed(2));
-    bus.emit('draw:complete', { shapeId: id, plotId: num, auto, areaRai });
+    bus.emit('draw:complete', { shapeId: id, plotId: num, auto, areaRai, bakaId });
     this.stylePlots();   // after draw:complete so the new plot shows as selected
     return shape;
   }

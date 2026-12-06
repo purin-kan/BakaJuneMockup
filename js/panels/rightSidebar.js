@@ -180,7 +180,7 @@ function cardHtml(entry) {
   const { rid, plotId, fn, dateRange } = entry;
   const plot = dataOf(rid);
   const drawn = store.drawnPlots && store.drawnPlots[plotId];
-  const tag = drawn ? ` <span class="font-normal text-xs text-gray-500 whitespace-nowrap">(${drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'})</span>` : '';
+  const tag = drawn ? ` <span class="font-normal text-xs text-gray-500 whitespace-nowrap">(${drawn.bakaId ? escapeHtml(drawn.bakaId) : drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'})</span>` : '';
   const name = escapeHtml(plotName(plotId));
   const dates = dateRange && (dateRange.start || dateRange.end)
     ? `<br>ช่วงวันที่ : ${escapeHtml(dateRange.start || '-')} ถึง ${escapeHtml(dateRange.end || '-')}` : '';
