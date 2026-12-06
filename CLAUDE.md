@@ -76,7 +76,9 @@ shown and numbered: selected plots are solid green,
 unselected ones dashed, and plots with results show the heatmap once processed (clicking a plot with
 no tool active toggles it). Results accumulate across runs in a bank, `store.results` (newest first,
 one entry per plot + function + dates + cloud cover; a matching rerun refreshes its entry and moves it
-to the top). The result cards follow it, not the current checkboxes, and each card has a ✕
+to the top). A run of 2+ plots also adds a combined entry on top (`plotId: null`, `plotIds`), shown as a
+ผลรวม N แปลง card with totals, a per-plot table and combined charts; deleting a plot drops it from that entry
+and it closes below 2 plots. The result cards follow it, not the current checkboxes, and each card has a ✕
 (`result:remove`); closing the last card returns to `home`. `store.processedPlots` (plotId -> function
 of that plot's newest result) is derived from the bank in `state.js` for the map heatmap. Plots can be
 renamed (`store.plotNames`); the map label keeps the number. ยกเลิก during processing returns to the
