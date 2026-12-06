@@ -109,8 +109,9 @@ export function initBakaId() {
 
       // state.js (registered first) moves the query to the top of store.searchHistory,
       // then our own search:submit listener re-renders the list.
-      bus.emit('search:submit', { query });
-      bus.emit('toast', { message: `ไปยัง ${query}`, ms: 2000 });
+      // kind: 'baka' | 'latlng' | 'place'. map/overlays moves the map (a BAKA ID goes to a drawn
+      // plot, a location pans) and shows the toast saying where it went.
+      bus.emit('search:submit', { query, kind: classifyQuery(query) });
     }, 1000);
   };
 

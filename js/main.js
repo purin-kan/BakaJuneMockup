@@ -76,6 +76,30 @@ modalClose.addEventListener('click', closeModal);
 modalContainer.addEventListener('click', (e) => { if (e.target === modalContainer) closeModal(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
+// Header search box ("Search places"): Enter searches like the BAKA ID box. A place name or
+// lat,long pans the map, an @ BAKA ID goes to a drawn plot (map/overlays handles search:submit).
+const headerSearch = document.querySelector('header .search-textbox');
+if (headerSearch) {
+  headerSearch.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const query = headerSearch.value.trim();
+    if (!query) return;
+    let kind = 'place';
+    if (query.startsWith('@')) {
+      if (!/^@[A-Z0-9]{16}$/i.test(query)) {
+        bus.emit('toast', { message: 'รูปแบบ BAKA ID ไม่ถูกต้อง เช่น @DSMN06SOLFSGREFL', ms: 2600 });
+        return;
+      }
+      kind = 'baka';
+    } else if (/^-?\d{1,3}(\.\d+)?\s*,\s*-?\d{1,3}(\.\d+)?$/.test(query)) {
+      kind = 'latlng';
+    }
+    bus.emit('search:submit', { query, kind });
+    headerSearch.value = '';
+    headerSearch.blur();
+  });
+}
+
 // Kick off
 document.addEventListener('DOMContentLoaded', () => {
   // Initialize every panel (each is idempotent / self-contained).

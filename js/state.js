@@ -90,6 +90,11 @@ function leaveEmptyProcessed() {
 //                 Use plotName(id) for the display name. Deleting a plot drops its name.
 //   map:focusPlots { ids }            pan/zoom the map so these plot numbers fill the map area left
 //                 free by the sidebars (leftSidebar's กลับไปที่แปลง; handled by map/overlays).
+//   search:submit { query, kind }     BAKA ID box search; kind 'baka' | 'latlng' | 'place'. map/overlays
+//                 goes to a drawn plot for a BAKA ID (linked on first search) and pans to a fixed
+//                 spot for a location, and shows the toast.
+//   map:mapOnly   { on }              the ⛶ button (map/overlays) hid / restored all floating panels
+//                 (body.map-only; css/panels/overlays.css). Panels need not react.
 //   func:select   { key, group, desc } selecting a function only shows its description; it does NOT
 //                 start processing. Processing starts with process:start from an explicit start button.
 // ---------------------------------------------------------------------------

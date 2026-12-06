@@ -1,4 +1,4 @@
-import { bus, store, AppState } from '../state.js';
+import { bus, store, AppState, plotName } from '../state.js';
 import { FAKE_DATA } from '../data.js';
 import { detectFieldAt, prepareAutoBound } from './autoBound.js';
 
@@ -178,8 +178,121 @@ class MapOverlays {
     this.setupListeners();
     this.setupDrawing();
     this.setupPanZoom();
+    this.setupMapOnly();
+    this.setupSearch();
     this.applyMode(null);
     this.renderView();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Map-only view (the ⛶ button at the right edge): hides every floating panel so only the map,
+  // its plots and the zoom buttons stay. Done with a class on <body> (css/panels/overlays.css), so
+  // no panel's own show/hide state is touched. The button or Esc restores the panels.
+  // ---------------------------------------------------------------------------
+
+  setupMapOnly() {
+    const btn = document.getElementById('btn-fullscreen');
+    if (!btn) return;
+    const ICON_ENTER = '<path d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"/>';
+    const ICON_EXIT = '<path d="M8 3v3a2 2 0 01-2 2H3m18 0h-3a2 2 0 01-2-2V3m0 18v-3a2 2 0 012-2h3M3 16h3a2 2 0 012 2v3"/>';
+    const svg = btn.querySelector('svg');
+    const set = (on) => {
+      document.body.classList.toggle('map-only', on);
+      btn.title = on ? 'แสดงแผงทั้งหมด' : 'ซ่อนแผงทั้งหมด (ดูแผนที่เต็มจอ)';
+      btn.setAttribute('aria-pressed', String(on));
+      if (svg) svg.innerHTML = on ? ICON_EXIT : ICON_ENTER;
+      bus.emit('map:mapOnly', { on });
+    };
+    set(false);
+    btn.addEventListener('click', () => set(!document.body.classList.contains('map-only')));
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !document.body.classList.contains('map-only')) return;
+      const modal = document.getElementById('modal-container');
+      if (modal && !modal.classList.contains('hidden')) return;   // Esc closes the chart dialog first
+      if (this.mode === TOOL_DRAW && this.draft.length) return;   // Esc cancels the outline first
+      const t = e.target;
+      if (t && t.closest && t.closest('input, textarea, select, [contenteditable]')) return;
+      set(false);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Search (BAKA ID box): a BAKA ID goes to a drawn plot, a place name or lat,long pans the map.
+  // The mockup has no real gazetteer, so a location maps to a fixed spot on the photo derived from
+  // the text (the same search always lands in the same place). A BAKA ID is linked to one drawn
+  // plot the first time it is searched (picked from the ID) and keeps going to it.
+  // ---------------------------------------------------------------------------
+
+  setupSearch() {
+    this.bakaLinks = {};   // BAKA ID -> plot number
+    const hash = (s) => { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+    bus.on('search:submit', ({ query, kind }) => {
+      const q = String(query || '').trim();
+      if (!q) return;
+      if (kind === 'baka') {
+        const nums = [...this.shapes.values()].map(s => s.num).sort((a, b) => a - b);
+        if (!nums.length) {
+          bus.emit('toast', { message: `ไม่พบแปลงของ ${q}: วาดแปลงบนแผนที่ก่อน`, ms: 2600 });
+          return;
+        }
+        let num = this.bakaLinks[q];
+        if (!nums.includes(num)) num = this.bakaLinks[q] = nums[hash(q) % nums.length];
+        this.flyToPlots([num]);
+        this.flashPlot(num);
+        bus.emit('toast', { message: `${q} : ${plotName(num)}`, ms: 2400 });
+        return;
+      }
+      // Location: a spot inside the photo, away from its edges.
+      const h = hash(q.toLowerCase()), h2 = hash('y' + q.toLowerCase());
+      const nx = 300 + (h % (NAT_W - 600)), ny = 150 + (h2 % (NAT_H - 300));
+      this.flyToPoint(nx, ny);
+      bus.emit('toast', { message: `ไปยัง ${q}`, ms: 2000 });
+    });
+  }
+
+  // Centre a natural-px point in the free map area, keeping the zoom (animated).
+  flyToPoint(nx, ny) {
+    const a = this.freeArea();
+    const s = this.view.scale;
+    this.animateView(s, (a.left + a.right) / 2 - nx * s, (a.top + a.bottom) / 2 - ny * s);
+  }
+
+  // Like focusPlots, but animated.
+  flyToPlots(ids) {
+    const from = { ...this.view };
+    if (!this.focusPlots(ids)) return;
+    const to = { ...this.view };
+    this.view = from;
+    this.animateView(to.scale, to.tx, to.ty);
+  }
+
+  // Ease the view to (scale, tx, ty) over ms; the final view is always set, even if animation
+  // frames are throttled (background tab).
+  animateView(scale, tx, ty, ms = 450) {
+    const from = { ...this.view };
+    const token = this.animToken = (this.animToken || 0) + 1;
+    const t0 = performance.now();
+    const step = (now) => {
+      if (token !== this.animToken) return;
+      const k = Math.min(1, (now - t0) / ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      // Interpolate in log-scale so a zoom feels even; keep the point at the map centre on a path.
+      const s = from.scale * Math.pow(scale / from.scale, e);
+      this.setView(s, from.tx + (tx - from.tx) * e, from.ty + (ty - from.ty) * e);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    setTimeout(() => { if (token === this.animToken) { this.animToken++; this.setView(scale, tx, ty); } }, ms + 120);
+  }
+
+  // Short highlight on a plot's outline.
+  flashPlot(num) {
+    const shape = [...this.shapes.values()].find(s => s.num === num);
+    if (!shape || !shape.g) return;
+    shape.g.classList.remove('ov-flash');
+    void shape.g.getBoundingClientRect();
+    shape.g.classList.add('ov-flash');
+    clearTimeout(shape.flashTimer);
+    shape.flashTimer = setTimeout(() => shape.g.classList.remove('ov-flash'), 1800);
   }
 
   // ---------------------------------------------------------------------------
@@ -359,6 +472,7 @@ class MapOverlays {
       e.preventDefault();
       // No zoom while a shape is being moved in ขยับ: its drag offset is in plot units.
       if (this.drag) return;
+      this.animToken = (this.animToken || 0) + 1;   // the user takes over from a search animation
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
       const r = this.map.getBoundingClientRect();
       this.zoomAt(Math.exp(-dy * 0.0015), e.clientX - r.left, e.clientY - r.top);
@@ -369,6 +483,7 @@ class MapOverlays {
     }, { passive: false });
 
     const zoomCentre = (k) => {
+      this.animToken = (this.animToken || 0) + 1;
       const { w, h } = this.viewSize || this.mapSize();
       this.zoomAt(k, w / 2, h / 2);
     };
@@ -394,6 +509,7 @@ class MapOverlays {
       if (e.button !== 0) return;
       this.suppressClick = false;
       if (this.drag) return;   // ขยับ started moving a shape (listener registered earlier)
+      this.animToken = (this.animToken || 0) + 1;   // the user takes over from a search animation
       this.pan = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, tx0: this.view.tx, ty0: this.view.ty, active: false };
     });
     this.svg.addEventListener('pointermove', (e) => {

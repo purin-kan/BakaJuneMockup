@@ -55,7 +55,7 @@ else is decoupled panel modules that never talk to each other directly.
   event to `state.js` rather than reaching into another module.
 - Key events: `state:change`, `plot:toggle`, `tool:select`, `func:select`, `date:change`,
   `cloud:auto`, `process:start|cancel|complete`, `mapmode:change`, `maplayer:toggle`, `search:submit`,
-  `toast`, `chart:expand`, `map:focusPlots`, `result:remove` (✕ on a result card), `plot:rename`
+  `toast`, `chart:expand`, `map:focusPlots`, `map:mapOnly` (⛶ hides all panels), `result:remove` (✕ on a result card), `plot:rename`
   (rename from the left list; read names with `plotName(id)` from `state.js` and escape them in HTML).
 
 ### One initialization pattern (standardized)

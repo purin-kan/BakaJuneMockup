@@ -14,7 +14,7 @@ the results panel is a bank of cards that are closed one by one.
 | # | Action | What to point out | Previous version |
 |---|--------|-------------------|------------------|
 | 1 | In BAKA ID, type `@DSMN06` and press Enter | Red format error with an example ID | No validation |
-| 2 | Complete it to `@DSMN06SOLFSGRAB1`, press Enter | Search goes to the top of the history with a BAKA ID badge; clicking a history item re-runs it | History not deduplicated or re-runnable |
+| 2 | Complete it to `@DSMN06SOLFSGRAB1`, press Enter | Search goes to the top of the history with a BAKA ID badge; clicking a history item re-runs it. No plot is drawn yet, so the toast says "ไม่พบแปลงของ @DSMN06SOLFSGRAB1: วาดแปลงบนแผนที่ก่อน" (once plots exist, a BAKA ID search goes to one, see Flow D) | History not deduplicated or re-runnable |
 | 3 | Look at the start screen | No plots on the map; 2.เลือกแปลง shows "ยังไม่มีแปลง วาดแปลงบนแผนที่ก่อน" and เลือกทั้งหมด is greyed out; ▶ เริ่มประมวลผล is disabled with the hint "วาดแปลงบนแผนที่และเลือกฟังก์ชันก่อนเริ่ม"; the legend asks "กรุณาเลือกแปลงที่จะประมวลผล" | Three fixed sample plots were always on the map |
 | 4 | Drag the map, scroll the wheel over a field, then press − and + at the right edge | The photo pans and zooms about the cursor; the + and − buttons zoom about the map centre | The map photo was fixed |
 | 5 | Choose ✍ วาด, place three corners of a field, click one far off, press ↩ ย้อนกลับ, add the last corner with a double-click | Undo removes only the bad corner; the double-click closes the outline; แปลง 1 ("วาดเอง") is added and ticked; dates fill with the last year; cloud cover fills automatically | Drawn shapes were not plots and had no results |
@@ -59,6 +59,8 @@ from a run on 2026-12-06.
 | 10 | Press ย่อ on the top card, then ย่อ on the legend | The card folds to its header (✕ stays); the legend folds to its ขยาย button | |
 | 11 | Press ขยาย on คู่มือการใช้งาน, click การประมวลผล, press ย่อ | Six topics on the left, the chosen topic's text on the right | |
 | 12 | Click แผนที่ | The toggle switches back and its row shows ที่ลาดชัน instead of ป้ายชื่อ. Neither checkbox changes the map in this mockup | |
+| 13 | Press ⛶ at the right edge of the map, drag the map, then press Esc | Every panel hides (sidebars, BAKA ID, toggle, legend, คู่มือ); the map, the plot and its heatmap, ⛶ and + / − stay and the map still pans. Esc (or ⛶ again) brings every panel back as it was | The button did nothing |
+| 14 | In the header's Search places box type `ไร่โชคประดิษฐ์` and press Enter | The map pans to a spot for that place (the same search always lands in the same place) and the toast says "ไปยัง ไร่โชคประดิษฐ์". The mockup has no real place lookup | The header search did nothing |
 
 ## Flow C: editing plots
 
@@ -93,8 +95,8 @@ map, before the first run.
 | 1 | Choose บาก้าอินเด็กซ์ before drawing anything | ▶ เริ่มประมวลผล stays disabled; the hint changes from "วาดแปลงบนแผนที่และเลือกฟังก์ชันก่อนเริ่ม" to "วาดแปลงบนแผนที่อย่างน้อย 1 แปลงก่อนเริ่ม" | Picking a function started processing at once |
 | 2 | Choose ✍ วาด, outline two neighbouring fields (double-click each last corner), click ✍ วาด to leave | แปลง 1 and 2 are ticked; the button is enabled, hint "พร้อมประมวลผล "บาก้าอินเด็กซ์"" | |
 | 3 | Untick both plots, then tick แปลง 1 again | With none ticked the button is disabled, hint "เลือกแปลงอย่างน้อย 1 แปลงในข้อ 2 ก่อนเริ่ม"; ticking แปลง 1 enables it | |
-| 4 | In BAKA ID's ประวัติการค้นหา, click @DSMN06SOLFSGREFL | A spinner runs for about 1 s with the search box locked, then the item moves to the top and the toast says "ไปยัง @DSMN06SOLFSGREFL". The map does not move in this mockup | History items could not be re-run |
-| 5 | Type `13.75,100.50` in BAKA ID, press Enter | Accepted (no format error) and added on top with a พิกัด badge | |
+| 4 | In BAKA ID's ประวัติการค้นหา, click @DSMN06SOLFSGREFL | A spinner runs for about 1 s with the search box locked, then the item moves to the top, the map zooms to one of the drawn plots and its outline flashes; toast "@DSMN06SOLFSGREFL : แปลง 1". The same ID keeps going to the same plot | History items could not be re-run |
+| 5 | Type `13.75,100.50` in BAKA ID, press Enter | Accepted (no format error) and added on top with a พิกัด badge; the map pans to a spot for that location, toast "ไปยัง 13.75,100.50" | Searches did not move the map |
 | 6 | Press ▶ เริ่มประมวลผล | At this width the map-mode toggle folds to two icons above the fullscreen and zoom buttons; the BAKA ID box narrows to stay clear of it; ระดับข้อมูล tucks under BAKA ID, folded (ขยาย) | |
 | 7 | Click the ระดับข้อมูล header twice | It unfolds under BAKA ID, then folds again | |
 | 8 | Tick แปลง 2, choose ติดตามผล, press ▶ เริ่มประมวลผล, then press ยกเลิก in the กำลังประมวลผล box | Back to the results screen with only the บาก้าอินเด็กซ์ card; no card is added | Cancel returned to the start screen |

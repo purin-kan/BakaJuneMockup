@@ -49,3 +49,27 @@
 /* Pan (drag on the map): grabbing cursor everywhere on the map while dragging. */
 #map-overlays.ov-panning,
 #map-overlays.ov-panning * { cursor: grabbing !important; }
+
+/* Map-only view (⛶ button, js/map/overlays.js setupMapOnly): every floating panel is hidden; the
+   map, its plots, the ⛶ and zoom buttons and the processing indicator stay. The buttons go back to
+   the right edge even when the results sidebar would have pushed them left. */
+body.map-only #panel-leftSidebar,
+body.map-only #panel-bakaId,
+body.map-only #panel-mapMode,
+body.map-only #panel-dataLevel,
+body.map-only #panel-rightSidebar,
+body.map-only #panel-legend,
+body.map-only #panel-userManual { display: none !important; }
+body.map-only #btn-fullscreen,
+body.map-only #zoom-buttons { right: 16px !important; }
+body.map-only #btn-fullscreen { top: 1rem !important; }
+body.map-only #zoom-buttons { top: calc(1rem + 44px) !important; }
+
+/* A plot found by a BAKA ID search: short highlight on its outline. */
+@keyframes ov-flash {
+  0%, 100% { stroke-width: 0.6; }
+  25%, 75% { stroke-width: 2.2; stroke: #facc15; }
+  50%      { stroke-width: 1.2; }
+}
+#map-overlays .ov-flash .ov-shape-poly,
+#map-overlays .ov-flash polygon { animation: ov-flash 1.6s ease-in-out; }
