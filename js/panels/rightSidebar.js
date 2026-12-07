@@ -53,12 +53,24 @@ export function initRightSidebar() {
   bus.on('draw:removed', () => syncCards(container));
   bus.on('process:cancel', () => syncCards(container));
 
-  // Renaming a plot (leftSidebar) updates the titles of its cards live.
+  // Renaming a plot (leftSidebar) updates the titles of its cards live, except cards the user has
+  // given their own name (result:rename), and the plot's row in combined tables.
   bus.on('plot:rename', ({ id }) => {
-    container.querySelectorAll(`[data-result-card][data-plot-id="${Number(id)}"] .rs-card-name, .rs-pname[data-pid="${Number(id)}"]`).forEach(el => {
+    container.querySelectorAll(`[data-result-card][data-plot-id="${Number(id)}"]`).forEach(card => {
+      const entry = entryOf(card.dataset.resultCard);
+      if (entry) setCardTitle(card, entry);
+    });
+    container.querySelectorAll(`.rs-pname[data-pid="${Number(id)}"]`).forEach(el => {
       el.textContent = plotName(id);
       el.title = plotName(id);
     });
+  });
+
+  // Renaming a result card (✎ or double-click on its title) updates that card's title only.
+  bus.on('result:rename', ({ rid }) => {
+    const card = container.querySelector(`#result-card-${Number(rid)}`);
+    const entry = entryOf(rid);
+    if (card && entry) setCardTitle(card, entry);
   });
 
   // Initial visibility check in case state is already PROCESSED
@@ -110,9 +122,29 @@ function resultLabel(entry) {
   return entry.fn ? `${entryName(entry)} (${entry.fn})` : entryName(entry);
 }
 
-// Card title: the plot's name, or "ผลรวม N แปลง" for a combined entry (store.results, plotIds).
+// Card title: the name the user gave the result (result:rename, entry.name), else the default.
 function entryName(entry) {
+  return entry.name || defaultEntryName(entry);
+}
+
+// Default card title: the plot's name, or "ผลรวม N แปลง" for a combined entry (store.results, plotIds).
+function defaultEntryName(entry) {
   return entry.plotIds ? `ผลรวม ${entry.plotIds.length} แปลง` : plotName(entry.plotId);
+}
+
+function setCardTitle(card, entry) {
+  const el = card.querySelector('.rs-card-name');
+  if (!el) return;
+  el.textContent = entryName(entry);
+  el.title = entryName(entry);
+}
+
+// Title row of a card: the name (double-click to rename), the plot's draw tag and a ✎ button.
+function titleRow(rid, name, tag) {
+  return `<div class="rs-card-title flex items-center gap-1 min-w-0">
+              <div class="rs-card-title-text font-bold text-sm text-gray-800 truncate min-w-0"><span class="rs-card-name cursor-text" title="${name}">${name}</span>${tag}</div>
+              <button type="button" class="rs-card-rename shrink-0 text-gray-400 hover:text-gray-700 leading-none px-0.5 text-sm" data-rid="${rid}" title="เปลี่ยนชื่อผลลัพธ์" aria-label="เปลี่ยนชื่อผลลัพธ์">✎</button>
+            </div>`;
 }
 
 const cloudOf = (entry) =>
@@ -243,7 +275,7 @@ function cardHtml(entry) {
   const plot = dataOf(rid);
   const drawn = store.drawnPlots && store.drawnPlots[plotId];
   const tag = drawn ? ` <span class="font-normal text-xs text-gray-500 whitespace-nowrap">(${drawn.bakaId ? escapeHtml(drawn.bakaId) : drawn.auto ? 'วาดอัตโนมัติ' : 'วาดเอง'})</span>` : '';
-  const name = escapeHtml(plotName(plotId));
+  const name = escapeHtml(entryName(entry));
   const dates = dateRange && (dateRange.start || dateRange.end)
     ? `<br>ช่วงวันที่ : ${escapeHtml(dateRange.start || '-')} ถึง ${escapeHtml(dateRange.end || '-')}` : '';
   let html = `
@@ -251,7 +283,7 @@ function cardHtml(entry) {
         <!-- Card header: collapse and close live here so they stay visible when the body is collapsed -->
         <div class="px-3 py-2 bg-white flex justify-between items-center gap-2">
           <div class="min-w-0">
-            <div class="font-bold text-sm text-gray-800 truncate"><span class="rs-card-name" title="${name}">${name}</span>${tag}</div>
+            ${titleRow(rid, name, tag)}
             <div class="rs-card-func text-xs text-[#2d7a3a] truncate">${escapeHtml(fn)}</div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
@@ -283,7 +315,7 @@ function combinedCardHtml(entry) {
       <div id="result-card-${rid}" data-result-card="${rid}" data-plot-ids="${plotIds.join(',')}" data-run="${entry.run}" class="rs-combined-card border-b border-gray-200 border-l-4 border-l-[#2d7a3a]">
         <div class="px-3 py-2 bg-green-50 flex justify-between items-center gap-2">
           <div class="min-w-0">
-            <div class="font-bold text-sm text-gray-800 truncate"><span class="rs-card-name" title="${name}">${name}</span></div>
+            ${titleRow(rid, name, '')}
             <div class="rs-card-func text-xs text-[#2d7a3a] truncate">${escapeHtml(fn)}</div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
@@ -485,9 +517,65 @@ function initChartsFor(rid) {
   }
 }
 
+// Rename a result card in place: an input replaces the title row. Enter or blur saves, Esc cancels;
+// an empty name (or the default title) goes back to the default. Events from the input stop here so
+// they do not reach card buttons or global key shortcuts (map draft Enter/Esc, dialog Esc).
+function startResultRename(card) {
+  const rid = Number(card.dataset.resultCard);
+  const entry = entryOf(rid);
+  const row = card.querySelector('.rs-card-title');
+  if (!entry || !row || card.querySelector('.rs-card-rename-input')) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.maxLength = 40;
+  input.value = entryName(entry);
+  input.className = 'rs-card-rename-input w-full min-w-0 h-5 text-sm font-bold text-gray-800 border border-[#2d7a3a] rounded px-1 py-0 focus:outline-none focus:ring-1 focus:ring-green-500';
+  input.setAttribute('aria-label', 'ชื่อผลลัพธ์');
+  row.classList.add('hidden');
+  row.after(input);
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    input.remove();
+    row.classList.remove('hidden');
+    if (save) {
+      const v = input.value.trim();
+      const e2 = entryOf(rid);
+      if (e2) bus.emit('result:rename', { rid, name: v === defaultEntryName(e2) ? '' : v });
+    }
+  };
+  ['click', 'mousedown', 'pointerdown', 'mouseup', 'pointerup', 'dblclick', 'keyup', 'keypress', 'input', 'change'].forEach(type =>
+    input.addEventListener(type, e => e.stopPropagation()));
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.focus();
+  input.select();
+}
+
 function setupInteractions(container) {
+  container.addEventListener('dblclick', (e) => {
+    const nameEl = e.target.closest('.rs-card-name');
+    if (!nameEl) return;
+    e.preventDefault();
+    const card = nameEl.closest('[data-result-card]');
+    if (card) startResultRename(card);
+  });
+
   // Delegated on the panel because every card is added later (one per bank entry).
   container.addEventListener('click', (e) => {
+    const renameBtn = e.target.closest('.rs-card-rename');
+    if (renameBtn) {
+      e.stopPropagation();
+      const card = renameBtn.closest('[data-result-card]');
+      if (card) startResultRename(card);
+      return;
+    }
+
     const toggle = e.target.closest('.card-toggle');
     if (toggle) {
       const rid = toggle.getAttribute('data-rid');

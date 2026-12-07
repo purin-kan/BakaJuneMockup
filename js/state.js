@@ -36,7 +36,7 @@ export const store = {
   drawnShapes: 0,      // count of user-drawn/auto-drawn shapes currently on the map
   drawnPlots: {},      // plotId -> { auto, areaRai } for every drawn shape; drawn plots are real
                        // plots: they appear in selectedPlots, the sidebar checkboxes and the results
-  results: [],         // results bank, newest first: { rid, plotId, fn, cloud, dateRange:{start,end}, run };
+  results: [],         // results bank, newest first: { rid, plotId, fn, cloud, dateRange:{start,end}, run, name? };
                        // a combined entry has plotId: null and plotIds: [...] instead.
                        // Results accumulate across runs (UX report 1a): a rerun of the same plot with
                        // another function adds a card; the same plot+function+dates+cloud refreshes
@@ -90,6 +90,9 @@ function leaveEmptyProcessed() {
 //   process:cancel   while processing → back to the previous screen; while processed → clear results.
 //   result:remove { rid }             the ✕ on a result card: drops that bank entry only. When the last
 //                 entry goes while processed, the state returns to home.
+//   result:rename { rid, name }       rename one result card (rightSidebar ✎ or double-click on its title);
+//                 stored as entry.name, an empty name resets to the default title (the plot's name, or
+//                 "ผลรวม N แปลง"). A rerun that refreshes the entry keeps its name.
 //   plot:rename   { id, name }        rename a plot (leftSidebar); an empty name resets to "แปลง N".
 //                 Use plotName(id) for the display name. Deleting a plot drops its name.
 //   map:focusPlots { ids }            pan/zoom the map so these plot numbers fill the map area left
@@ -138,8 +141,9 @@ bus.on('process:complete', () => {
     r.dateRange.start === dateRange.start && r.dateRange.end === dateRange.end;
   ids.forEach(plotId => {
     const i = store.results.findIndex(r => r.plotId === plotId && sameRun(r));
-    const rid = i >= 0 ? store.results.splice(i, 1)[0].rid : nextRid++;
-    store.results.unshift({ rid, plotId, fn, cloud, dateRange: { ...dateRange }, run });
+    const old = i >= 0 ? store.results.splice(i, 1)[0] : null;
+    const rid = old ? old.rid : nextRid++;
+    store.results.unshift({ rid, plotId, fn, cloud, dateRange: { ...dateRange }, run, ...(old && old.name ? { name: old.name } : {}) });
   });
   // Two or more plots: a combined entry for the run goes on top of its plot entries. Same plots and
   // settings refresh it, like a plot entry.
@@ -147,8 +151,9 @@ bus.on('process:complete', () => {
     const plotIds = [...ids].sort((a, b) => a - b);
     const key = plotIds.join(',');
     const i = store.results.findIndex(r => r.plotIds && r.plotIds.join(',') === key && sameRun(r));
-    const rid = i >= 0 ? store.results.splice(i, 1)[0].rid : nextRid++;
-    store.results.unshift({ rid, plotId: null, plotIds, fn, cloud, dateRange: { ...dateRange }, run });
+    const old = i >= 0 ? store.results.splice(i, 1)[0] : null;
+    const rid = old ? old.rid : nextRid++;
+    store.results.unshift({ rid, plotId: null, plotIds, fn, cloud, dateRange: { ...dateRange }, run, ...(old && old.name ? { name: old.name } : {}) });
   }
   recomputeProcessed();
   setState(AppState.PROCESSED);
@@ -158,6 +163,14 @@ bus.on('result:remove', ({ rid }) => {
   store.results = store.results.filter(r => r.rid !== Number(rid));
   recomputeProcessed();
   leaveEmptyProcessed();
+});
+
+bus.on('result:rename', ({ rid, name }) => {
+  const entry = store.results.find(r => r.rid === Number(rid));
+  if (!entry) return;
+  const n = String(name ?? '').trim().slice(0, 40);
+  if (n) entry.name = n;
+  else delete entry.name;
 });
 
 bus.on('plot:rename', ({ id, name }) => {
