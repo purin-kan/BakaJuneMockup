@@ -18,6 +18,9 @@ export async function open(w = 1920, h = 950) {
   const ev = async e => { const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); return r.result.exceptionDetails ? 'EXC ' + (r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text) : r.result.result.value; };
   const size = async (w, h) => { await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(600); };
   await send('Runtime.enable'); await send('Page.enable'); await send('Emulation.setFocusEmulationEnabled', { enabled: true }); await send('Network.setCacheDisabled', { cacheDisabled: true });
+  // Never save files: the export steps would otherwise drop CSV/PNG files into the user's Downloads
+  // folder. A.mjs checks exports by recording the filename on the anchor click instead.
+  await send('Browser.setDownloadBehavior', { behavior: 'deny' }); await send('Page.setDownloadBehavior', { behavior: 'deny' });
   await size(w, h); await send('Page.navigate', { url: (process.env.URL||(process.env.URL||'http://localhost:'+(process.env.PORT||8790)+'/')) }); await sleep(2500);
   await ev("(async()=>{window.__o=(await import('"+(process.env.BASE||'')+"/js/map/overlays.js')).initMapOverlays(); window.__s=await import('"+(process.env.BASE||'')+"/js/state.js'); return 1})()");
   const mouse = async (type, x, y, extra = {}) => send('Input.dispatchMouseEvent', { type, x, y, button: (type === 'mouseMoved' && !extra.buttons) ? 'none' : 'left', buttons: type === 'mouseReleased' ? 0 : (type === 'mouseMoved' ? (extra.buttons ?? 0) : 1), clickCount: 1, ...extra });
